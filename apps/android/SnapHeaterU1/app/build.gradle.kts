@@ -12,9 +12,9 @@ android {
         applicationId = "com.alphastudio.snapheateru1"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
+        versionCode = 7
         val localPreview = providers.gradleProperty("localPreview").orNull == "true"
-        versionName = if (localPreview) "0.9.10-preview" else "0.9.10"
+        versionName = if (localPreview) "1.0.0-preview" else "1.0.0"
         buildConfigField("boolean", "ENABLE_VISUAL_PREVIEW", localPreview.toString())
     }
 

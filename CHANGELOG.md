@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0 — 2026-11-01 experimental testing prerelease
+
+- Add a passive thermistor identity observer comparing positive temperature
+  response during applied logical SSR ON; expose `sensor_identity_candidate`
+  over BLE and REST. This is a candidate only, not automatic channel swapping,
+  a sensor-wiring guarantee or a new safety interlock. No test heating pulses.
+- Preserve physical mapping, thermal cutoffs, TRIAC timing and OTA interlocks.
+- Android 1.0.0 / version code 7, with disconnected preview disabled in the
+  public APK. No new Android sensor-identity screen in this release.
+- Include matching application-only BIN, APK, ZIP, provenance and checksums.
+- Version 1.0.0 does not denote hardware qualification or stable status.
+  See [observer limitations](docs/SENSOR_IDENTITY_EXPERIMENT.md).
+
 ## 0.9.10 — 2026-10-06 experimental testing prerelease
 
 - Replace the old PID/10-second SSR window with local 1 C hysteresis control,

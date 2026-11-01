@@ -13,6 +13,7 @@
 #include "ntc.h"
 #include "thermal_limits.h"
 #include "sensor_watch.h"
+#include "sensor_identity.h"
 #include "usage_counters.h"
 #include "symbiont_rules.h"
 #include "heater.h"
@@ -1083,6 +1084,7 @@ static void control_task(void *arg) {
     uint64_t zc_gap_count = shu1_fan_triac_zero_cross_stats().signal_gap_count;
     bool thermal_purge = true;
     shu1_sensor_watch_t sensor_watch = {0};
+    shu1_identity_t identity_watch = {0};
     shu1_sample_health_t previous_sample_health = SHU1_SAMPLE_HEALTHY;
     unsigned previous_freeze_mask = 0;
     uint32_t auto_context_epoch = UINT32_MAX;
@@ -1417,6 +1419,13 @@ static void control_task(void *arg) {
             shu1_control_snapshot(&ctl_snapshot);
             if (ctl_snapshot.owner != SHU1_CONTROL_NONE) shu1_control_release_any();
         }
+        // Passive bounded observer, AFTER safety decisions. No GPIO, logging,
+        // allocation, persistence, remapping or permission changes here.
+        shu1_identity_step(&identity_watch, sample.chamber_instant_c, sample.ptc_instant_c,
+            sample_fresh && sample_health == SHU1_SAMPLE_HEALTHY && !faulted,
+            st.work_on && !st.user_paused && target > 0,
+            rt.heater_output_on, acquisition_now_us);
+        rt.sensor_identity_candidate = (unsigned)identity_watch.result;
         // The same policy guard covers snapshot, command admission and actuator apply.
         // No external writer can commit OFF between these operations.
         rt.heater_requested = request_heat;

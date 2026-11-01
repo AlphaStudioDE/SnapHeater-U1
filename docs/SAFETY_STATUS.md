@@ -1,4 +1,12 @@
-# Safety status — source updated October 2026
+# Safety status — source updated November 2026
+
+> **Experimental release 1.0.0, 2026-11-01:** adds a passive sensor-identity
+> candidate in telemetry, NOT automatic remapping or a safety interlock.
+> GPIO mapping, calibration and cutoff roles remain unchanged. The observer
+> cannot establish correct sensor attachment or make crossed wiring safe.
+> Hardware qualification remains outstanding regardless of the version number.
+> See [observer limits](SENSOR_IDENTITY_EXPERIMENT.md) and
+> [1.0.0 installation and recovery](INSTALL_1.0.0.md).
 
 > **Experimental release 0.9.10, 2026-10-06:** 1 C hysteresis control,
 > per-channel raw-freeze diagnostics and an airflow observation-window fix.
