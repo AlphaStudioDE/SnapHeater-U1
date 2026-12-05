@@ -1,4 +1,4 @@
-# SnapHeater U1 1.0.0
+# SnapHeater U1 1.0.1
 
 **Twoja grzałka komory. Połączona z Twoim wydrukiem.**
 
@@ -32,8 +32,8 @@ Nie obiecujemy potwierdzonej poprawy jakości wydruków, oszczędności energii 
 większego bezpieczeństwa niż stock — takie porównania wymagają pomiarów.
 Powiadomienia telefonu nie są gwarantowane i nie zastępują nadzoru.
 
-[Pobierz wydanie](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.0) ·
-[Instrukcja instalacji / OTA](INSTALL_1.0.0.md) · [Stan funkcji](../FEATURE_MATRIX.md) ·
+[Pobierz wydanie](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.1) ·
+[Instrukcja instalacji / OTA](INSTALL_1.0.1.md) · [Stan funkcji](../FEATURE_MATRIX.md) ·
 [Galeria](GALLERY.md) · [Opis projektu i Innovation Fund](PROJECT_STORY.md).
 
 Projekt został reanimowany dzięki odkryciom **plastikmana, autora

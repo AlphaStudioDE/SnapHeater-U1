@@ -1,5 +1,13 @@
 # Changelog
 
+## SnapHeater U1 1.0.1 experimental testing release
+
+- Pair SnapHeater with the Fluid DIY chamber heater screen from Android settings over LAN. A Fluid-owned job stops if the connection fails or its control lease expires.
+- Review print phases, time at target and measured temperature stability. After reconnecting, select recovered intervals in the temperature chart.
+- Improve passive thermistor identification and preserve Android export context while selecting a file.
+
+The package contains the app-only OTA image and Android testing APK (version code 8). Hardware qualification is pending. Supervise testing on original Panda Breath hardware.
+
 ## 1.0.0 — 2026-11-01 experimental testing prerelease
 
 - Add a passive thermistor identity observer comparing positive temperature
