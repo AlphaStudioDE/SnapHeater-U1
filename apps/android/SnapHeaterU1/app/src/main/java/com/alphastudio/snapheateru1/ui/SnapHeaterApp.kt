@@ -412,6 +412,7 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
         val repository = firmwareRepository ?: return@LaunchedEffect
         if (appSession != AppSession.Connected) return@LaunchedEffect
         var eventsAt=0L
+        var reconnecting=true
         while (true) {
             if (!com.alphastudio.snapheateru1.data.NotificationMonitorService.uiVisible) {delay(1000);continue}
             if (commandPending || stopPending) { delay(300); continue }
@@ -427,15 +428,18 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
                 if (!responseFence.accepts(ticket) || commandPending || stopPending) return@onFailure
                 connectionHealthy = false
                 connectionStatus = context.getString(R.string.status_connection_lost, error.shortMessage())
+                reconnecting=true
                 snapshot = snapshot.copy(ble = "LAN error")
             }
             if (connectionHealthy && !commandPending && !stopPending) {
                 val measurement=snapshot
                 try {
-                    historyCatchingUp=withContext(Dispatchers.IO) { historySync.step(connectedBaseUrl,measurement.deviceId) }
+                    historyCatchingUp=withContext(Dispatchers.IO) { historySync.step(connectedBaseUrl,measurement.deviceId,reconnecting) }
+                    reconnecting=false
                     historyError=false
                 } catch(cancelled: kotlinx.coroutines.CancellationException) {throw cancelled}
                 catch(_: Exception) {
+                    reconnecting=true
                     historyError=true
                     historyCatchingUp=false
                     // Older firmware remains usable. Once Panda history is known,
@@ -932,6 +936,22 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
                                 .onFailure { if (responseFence.accepts(ticket)) connectionStatus = context.getString(R.string.status_settings_failed, it.shortMessage()) }
                             if (responseFence.accepts(ticket)) commandPending = false
                         }
+                    }
+                },
+                fluidPairEnabled = connectionHealthy && connectedBaseUrl.startsWith("http") &&
+                    !commandPending && !stopPending && snapshot.mode==AppMode.SafeStop,
+                onPairFluid = { token ->
+                    val address=connectedBaseUrl
+                    val ticket=responseFence.invalidate()
+                    commandPending=true
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) {
+                            SnapHeaterApiClient(address,credentials.get(normalizeBaseUrl(address))).pairFluid(token)
+                        } }.onSuccess { if(responseFence.accepts(ticket)) {
+                            android.widget.Toast.makeText(context,R.string.fluid_restart,android.widget.Toast.LENGTH_LONG).show()
+                        } }.onFailure { if(responseFence.accepts(ticket))
+                            connectionStatus=context.getString(R.string.status_settings_failed,it.shortMessage()) }
+                        if(responseFence.accepts(ticket)) commandPending=false
                     }
                 },
             )

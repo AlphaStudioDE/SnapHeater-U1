@@ -68,6 +68,11 @@ class SnapHeaterApiClient(baseUrl: String, private val controlToken: String = ""
 
     fun postSettings(payload: JSONObject): JSONObject = request("POST", "/api/settings", payload)
 
+    fun pairFluid(providerToken:String) {
+        val result=request("POST","/api/v2/fluid/pair",JSONObject().put("fluid_provider_token",providerToken))
+        check(result.optBoolean("ok") && result.optBoolean("restart_required"))
+    }
+
     fun heartbeat(leaseId: String): JSONObject =
         request("POST", "/api/v2/heartbeat", JSONObject().put("lease_id", leaseId))
 

@@ -45,8 +45,10 @@ int main(void) {
 typedef struct {shu1_device_config_t cfg;char id[33];} setup_request_t;
 static shu1_device_config_t g_devcfg;
 static int scenario,stops,creates,writes,ended,inhibited;
+static void shu1_fluid_suspend_until_restart(void) {assert(scenario==0 && writes==1);}
 static bool guard_held,g_subscribe_pending,g_key_set;
-static int g_setup_mux,g_client;
+static portMUX_TYPE g_setup_mux=portMUX_INITIALIZER_UNLOCKED;
+static int g_client;
 static atomic_bool g_setup_ws_valid;
 static int64_t clock_ms;
 static char phase[24];

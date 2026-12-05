@@ -377,7 +377,7 @@ esp_err_t shu1_settings_store_factory_reset(void) {
         // Preserve fault_latch/fault_code, NTC calibration and REST credential.
         // Never erase the whole shared stock NVS partition or namespace.
         static const char *keys[] = {
-            "wifi_config",
+            "fluid_pair", "wifi_config",
             "mk_config",
             "profile", "target", "filter", "hotbed", "ptc_cut", "dry_mode", "custom_t", "custom_h", "pre_t", "pre_min", "max_sess", "fan_post", "temp_en", "temp_end", "temp_min", "auto_prof", "mat_warn", "antiwarp", "largeprt", "night", "pause_en", "pause_st", "pause_min", "pause_low", "pause_by", "pause_stop", "dryout_t", "dryout_m", "sched_t", "sched_h", "finish", "keep_t", "keep_m", "door_en", "vdoor_en", "vdoor_win", "vdoor_drop", "vdoor_rate", "vdoor_min", "vdoor_act", "health_t", "health_s", "warm_pred", "soak_en", "soak_min", "soak_band", "stab_lock", "filt_en", "filt_h", "wear_en", "wear_pct", "air_en", "pla_en", "resume_en", "resume_m", "pickup", "pickup_m", "risk_en", "start_warn", "recipes", "recipe", "safety_en", "setup_wiz", "setup_step", "setup_done", "hist_en", "hist_sec", "inc_en", "out_latch", "out_arm", "h_verified", "f_verified", "noti_min", "lang", "local", "ota_en", "showcase", "sym_en", "sym_vent", "sym_safe", "sym_policy", "cool_rel_c", "ssid", "password", "mk_host", "mk_port"
         };

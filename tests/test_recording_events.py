@@ -46,6 +46,14 @@ void shu1_device_id(char *out,size_t size) {snprintf(out,size,"AABBCCDDEEFF");}
 ''' + structs + function("recorder.c","cJSON *shu1_recorder_page(") + r'''
 int main(void) {
  assert(SAMPLE_INTERVAL_S==10 && CAP==720 && sizeof(records)==11520);
+ shu1_state_t s={0};
+ s.settings.preheat_running=true; assert(journey(&s,1000)==17);
+ s.settings.preheat_running=false; s.printer.moonraker_connected=true;
+ s.printer.last_update_ms=1000; strcpy(s.printer.print_state,"printing");
+ assert(journey(&s,1000)==18);
+ strcpy(s.printer.print_state,"complete"); assert(journey(&s,1000)==21);
+ assert(journey(&s,1010)==0);
+ strcpy(s.printer.print_state,"printing"); assert(journey(&s,1020)==34);
  lock=xSemaphoreCreateMutex(); strcpy(boot,"0123456789abcdef");
  assert(shu1_recorder_page(0)==NULL);
  recorder_ready=true;
@@ -56,6 +64,7 @@ int main(void) {
  cJSON *rows=cJSON_GetObjectItem(page,"samples");
  assert(cJSON_GetArraySize(rows)==32);
  assert(cJSON_GetArrayItem(cJSON_GetArrayItem(rows,0),0)->valueint==81);
+ assert(cJSON_GetArraySize(cJSON_GetObjectItem(page,"journeys"))==32);
  assert(cJSON_GetObjectItem(page,"next")->valueint==112);
  char buf[4096];assert(cJSON_PrintPreallocated(page,buf,sizeof(buf),false));
  cJSON_Delete(page);

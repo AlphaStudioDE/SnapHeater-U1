@@ -8,8 +8,11 @@ import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
 class HistorySync(private val context: Context, private val store: TemperatureHistory) {
+    private var recoveryBoot=""
+    private var recoveryDevice=""
+    private var recoveryEnd=0L
     /** At most two bounded requests. Call between control polls, not in a catch-up loop. */
-    suspend fun step(address: String, device: String): Boolean {
+    suspend fun step(address: String, device: String, reconnecting:Boolean): Boolean {
         val expected=store.cursor(device)
         suspend fun fetch(after: Long): Pair<JSONObject,Long> {
             val wall=System.currentTimeMillis()
@@ -23,7 +26,18 @@ class HistorySync(private val context: Context, private val store: TemperatureHi
         }
         val batch=fetchHistoryBatch(device,expected,::fetch)
         currentCoroutineContext().ensureActive()
-        store.ingest(batch.page,expected,batch.anchor)
+        val page=batch.page
+        if(recoveryBoot!=page.boot || recoveryDevice!=page.device) {
+            recoveryBoot=page.boot; recoveryDevice=page.device; recoveryEnd=0
+        }
+        // Existing cursor plus a backlog. Exclude the newest (live) sample.
+        // Do not classify the first multi-page import as a reconnection.
+        if(expected.boot!=page.boot) recoveryEnd=-page.last
+        if(recoveryEnd<0 && expected.sequence >= -recoveryEnd) recoveryEnd=0
+        if(recoveryEnd>=0 && expected.boot==page.boot && expected.sequence>=recoveryEnd &&
+            page.last-expected.sequence >= (if(reconnecting) 2 else 3))
+            recoveryEnd=page.last-1
+        store.ingest(page,expected,batch.anchor,recoveryEnd)
         return batch.page.next<batch.page.last
     }
 }

@@ -12,6 +12,7 @@ idf_component_register(
         "api_server.c"
         "ota_storage.c"
         "moonraker_client.c"
+        "fluid_provider.c"
         "ble_control.c"
         "profiles.c"
         "event_log.c"

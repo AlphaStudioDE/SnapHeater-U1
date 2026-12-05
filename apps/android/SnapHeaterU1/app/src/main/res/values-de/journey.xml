@@ -1,0 +1,17 @@
+<resources>
+    <string name="last_recovery">Zuletzt vom Panda nachgeladen: %1$d Messwerte</string>
+    <string name="recovery_fragment">%1$d nachgeladen · %2$s – %3$s</string>
+    <string name="journey_elapsed">%1$d s seit der ersten Vorheizprobe</string>
+    <string name="fluid_pair_help">Über LAN mit dem gestoppten und abgekühlten Gerät verbinden. Provider-Token aus der Fluid-Druckerkonfiguration eingeben.</string>
+    <string name="fluid_token">Fluid-Provider-Token</string>
+    <string name="fluid_pair">Mit Fluid koppeln</string>
+    <string name="fluid_unpair">Fluid-Kopplung entfernen</string>
+    <string name="fluid_restart">Gespeichert. Panda neu starten, um die Fluid-Kopplung anzuwenden.</string>
+    <string name="recovered_samples">Vom Gerät nachgeladen: %1$d Messwerte (türkis markiert)</string>
+    <string name="journey_title">Druckverlauf · gewählter Zeitraum</string>
+    <string name="journey_target">Solltemperatur erstmals beobachtet um %1$s</string>
+    <string name="journey_stability">Innerhalb ±2°C für %1$d%% von %2$d beobachteten Drucksekunden</string>
+    <string name="journey_partial">Unvollständige Daten · Lücken ausgeschlossen</string>
+    <string name="journey_coverage">Abdeckung zwischen erster und letzter Probe: %1$d%%</string>
+    <string-array name="journey_phases"><item>Unbekannt</item><item>Vorheizen</item><item>Drucken</item><item>Druckpause</item><item>Tempern</item><item>Druck beendet</item><item>Druck abgebrochen</item><item>Druckerfehler</item><item>Drucker offline</item><item>Druck beendet · Tempern</item></string-array>
+</resources>

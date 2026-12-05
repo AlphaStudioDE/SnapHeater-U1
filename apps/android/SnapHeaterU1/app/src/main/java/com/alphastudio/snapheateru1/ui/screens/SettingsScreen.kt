@@ -52,6 +52,8 @@ fun SettingsScreen(
     onSchedule: (HeaterSnapshot) -> Unit,
     restProvisionEnabled: Boolean,
     onProvisionRest: (String) -> Unit,
+    fluidPairEnabled:Boolean,
+    onPairFluid:(String)->Unit,
 ) {
     ScreenColumn {
         SectionTitle(stringResource(R.string.settings_title), stringResource(R.string.settings_subtitle))
@@ -186,6 +188,21 @@ fun SettingsScreen(
             ActionLabel(Icons.Outlined.Check, stringResource(R.string.settings_apply))
         }
         Text(statusText, style = MaterialTheme.typography.bodySmall)
+        SettingsCard("Fluid DIY") {
+            val token=androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+            Text(stringResource(R.string.fluid_pair_help))
+            androidx.compose.material3.OutlinedTextField(value=token.value,
+                onValueChange={ token.value=it.trim().take(65) },singleLine=true,
+                label={Text(stringResource(R.string.fluid_token))},
+                visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+            Button(enabled=fluidPairEnabled && token.value.matches(Regex("[0-9a-f]{64}")),
+                onClick={ onPairFluid(token.value);token.value="" }) {
+                ActionLabel(Icons.Outlined.Link,stringResource(R.string.fluid_pair))
+            }
+            OutlinedButton(enabled=fluidPairEnabled,onClick={ onPairFluid("");token.value="" }) {
+                ActionLabel(Icons.Outlined.LinkOff,stringResource(R.string.fluid_unpair))
+            }
+        }
     }
 }
 

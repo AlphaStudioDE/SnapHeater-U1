@@ -11,6 +11,9 @@ static shu1_control_source_t g_owner;
 static uint32_t g_revision;
 static char g_id[SHU1_LEASE_ID_LEN + 1];
 static int64_t g_deadline_us;
+static int64_t fluid_deadline;
+void shu1_fluid_deadline_set(int64_t deadline_us) { fluid_deadline=deadline_us; }
+bool shu1_fluid_deadline_expired(int64_t now_us) { return now_us>=fluid_deadline; }
 
 static bool remote_source(shu1_control_source_t source) {
     return source == SHU1_CONTROL_REST || source == SHU1_CONTROL_BLE;
@@ -142,6 +145,7 @@ const char *shu1_control_source_str(shu1_control_source_t source) {
         case SHU1_CONTROL_BLE: return "ble";
         case SHU1_CONTROL_PHYSICAL: return "physical";
         case SHU1_CONTROL_LOCAL_JOB: return "local_job";
+        case SHU1_CONTROL_FLUID: return "fluid";
         default: return "none";
     }
 }

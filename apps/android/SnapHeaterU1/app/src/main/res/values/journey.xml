@@ -1,0 +1,17 @@
+<resources>
+    <string name="last_recovery">Latest recovery from Panda: %1$d samples</string>
+    <string name="recovery_fragment">%1$d recovered · %2$s – %3$s</string>
+    <string name="journey_elapsed">%1$d s from first recorded preheat sample</string>
+    <string name="fluid_pair_help">Connect over LAN with the Panda stopped and cooled. Enter the provider token configured on the Fluid printer.</string>
+    <string name="fluid_token">Fluid provider token</string>
+    <string name="fluid_pair">Pair with Fluid</string>
+    <string name="fluid_unpair">Remove Fluid pairing</string>
+    <string name="fluid_restart">Saved. Restart the Panda to apply the Fluid pairing.</string>
+    <string name="recovered_samples">Recovered from Panda in this range: %1$d samples (cyan marks)</string>
+    <string name="journey_title">Print timeline · selected range</string>
+    <string name="journey_target">Target first observed at %1$s</string>
+    <string name="journey_stability">Within ±2°C for %1$d%% of %2$d observed print seconds</string>
+    <string name="journey_partial">Partial data · gaps excluded</string>
+    <string name="journey_coverage">Coverage between first and last sample: %1$d%%</string>
+    <string-array name="journey_phases"><item>Unknown</item><item>Preheat</item><item>Printing</item><item>Printer paused</item><item>Tempering</item><item>Print completed</item><item>Print cancelled</item><item>Printer error</item><item>Printer offline</item><item>Print completed · tempering</item></string-array>
+</resources>

@@ -46,7 +46,7 @@ class EventHistoryTests(unittest.TestCase):
         self.assertIn("requestSafeStop(true)",app)
         self.assertIn("latest.deviceId.equals(expectedId,true)",app)
         chart=(APP/"ui/screens/HistoryScreen.kt").read_text(encoding="utf-8")
-        self.assertLess(chart.index("else TemperatureChart(points,gaps)"),chart.index("R.string.error_history_title"))
+        self.assertLess(chart.index("else TemperatureChart(points,gaps,"),chart.index("R.string.error_history_title"))
         self.assertIn('"dd.MM.yyyy HH:mm:ss"',chart)
         self.assertIn("eventLimit+=100",chart)
 

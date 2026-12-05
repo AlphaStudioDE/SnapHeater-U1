@@ -52,5 +52,10 @@ int main(void) {
         shu1_identity_step(&w, 25+0.02f*t, 25+0.2f*t, true, true,
                            t%4 != 0, (int64_t)t*1000000);
     assert(w.result == SHU1_ID_UNKNOWN); // fragmented ON cannot bridge windows
+    w = (shu1_identity_t){0};
+    for (int t=0; t<=40; ++t)
+        shu1_identity_step(&w, t ? 25.5f : 25, t>1 ? 25+0.4f*(t-1) : 25,
+                           true, true, t>1, (int64_t)t*1000000);
+    assert(w.result == SHU1_ID_UNKNOWN); // slow channel moved only before ON
     return 0;
 }

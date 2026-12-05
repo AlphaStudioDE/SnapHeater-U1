@@ -14,6 +14,7 @@ typedef enum {
     SHU1_CONTROL_BLE,
     SHU1_CONTROL_PHYSICAL,
     SHU1_CONTROL_LOCAL_JOB,
+    SHU1_CONTROL_FLUID,
 } shu1_control_source_t;
 
 typedef enum {
@@ -43,6 +44,9 @@ bool shu1_control_lease_heartbeat_for(shu1_control_source_t source,
                                       const char *lease_id);
 void shu1_control_release_any(void);
 bool shu1_control_lease_expired(void);
+// Used only under the policy guard. Never convert Fluid into a local job.
+void shu1_fluid_deadline_set(int64_t deadline_us);
+bool shu1_fluid_deadline_expired(int64_t now_us);
 void shu1_control_snapshot(shu1_control_snapshot_t *out);
 void shu1_control_lease_get_id_for(shu1_control_source_t source,
                                    char *out, size_t out_size);

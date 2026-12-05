@@ -319,6 +319,12 @@ uint32_t ulTaskNotifyTake(int clear,TickType_t ticks) {
         if((tick>=2 && tick<=4) || tick>=6)assert(!pins[18]);
     }
     if(scenario==66 && tick>=241)assert(rt.airflow_warning_pending);
+    if(scenario==67 && tick==1) assert(pins[18]);
+    if(scenario==67 && tick>=4) {
+        shu1_control_snapshot_t control;
+        shu1_control_snapshot(&control);
+        assert(!pins[18] && !shu1_state_get_settings().work_on && control.owner==SHU1_CONTROL_NONE);
+    }
     if(scenario==17) {
         if(rt.sensor_freeze_warning_ms>0 && freeze_warning_tick<0)freeze_warning_tick=tick;
         if(freeze_warning_tick>=0 && tick<freeze_warning_tick+600) {
@@ -449,7 +455,12 @@ int main(int argc,char **argv) {
     step_time(10); // an accepted ZC, but fan and SSR are still physically OFF
     if(scenario==18 || scenario==19 || scenario>=37) {
         SHU1_CONTROL_GUARD(g);
-        assert(shu1_control_claim(scenario==18 ? SHU1_CONTROL_REST:SHU1_CONTROL_BLE,
+        shu1_control_source_t source=scenario==18 ? SHU1_CONTROL_REST:SHU1_CONTROL_BLE;
+        if(scenario==67) {
+            source=SHU1_CONTROL_FLUID;
+            shu1_fluid_deadline_set(test_now_us+1500000);
+        }
+        assert(shu1_control_claim(source,
             true,SHU1_CONTROL_REVISION_ANY,lease)==SHU1_CONTROL_OK);
         lease_deadline=test_now_us+(int64_t)SHU1_LEASE_TIMEOUT_MS*1000;
         limit=SHU1_LEASE_TIMEOUT_MS/500+5;

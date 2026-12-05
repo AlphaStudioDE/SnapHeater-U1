@@ -32,7 +32,8 @@ SCENARIOS=("chamber_open", "ptc_short", "nan_with_ok_status", "adc_read_error",
            "negative_ptc_offset_cannot_delay_cut", "negative_chamber_offset_cannot_delay_cut",
            "foldback_override_cannot_raise_board_limit", "chamber_only_freeze_continuous_on",
            "ptc_only_freeze_continuous_on", "dual_freeze_partial_recovery_keeps_deadline",
-           "bangbang_boundaries_and_off", "airflow_advisory_survives_foldback_cycles")
+           "bangbang_boundaries_and_off", "airflow_advisory_survives_foldback_cycles",
+           "fluid_lease_expires_without_network_worker")
 
 class ControlLoopSimulationTests(unittest.TestCase):
     def test_production_control_loop_scenarios(self):

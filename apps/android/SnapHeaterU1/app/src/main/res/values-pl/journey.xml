@@ -1,0 +1,17 @@
+<resources>
+    <string name="last_recovery">Ostatnie uzupełnienie historii z Pandy: %1$d próbek</string>
+    <string name="recovery_fragment">Odzyskano %1$d · %2$s – %3$s</string>
+    <string name="journey_elapsed">%1$d s od pierwszej zapisanej próbki nagrzewania</string>
+    <string name="fluid_pair_help">Połącz się przez LAN po zatrzymaniu i schłodzeniu Pandy. Wpisz token dostawcy skonfigurowany w drukarce z Fluid.</string>
+    <string name="fluid_token">Token dostawcy Fluid</string>
+    <string name="fluid_pair">Sparuj z Fluid</string>
+    <string name="fluid_unpair">Usuń parowanie Fluid</string>
+    <string name="fluid_restart">Zapisano. Uruchom Pandę ponownie, aby zastosować parowanie Fluid.</string>
+    <string name="recovered_samples">Odzyskano z Pandy w tym zakresie: %1$d próbek (turkusowe znaczniki)</string>
+    <string name="journey_title">Przebieg wydruku · wybrany zakres</string>
+    <string name="journey_target">Pierwszy odczyt na poziomie celu: %1$s</string>
+    <string name="journey_stability">W granicach ±2°C przez %1$d%% z %2$d obserwowanych sekund druku</string>
+    <string name="journey_partial">Dane częściowe · luki pominięte</string>
+    <string name="journey_coverage">Pokrycie między pierwszą i ostatnią próbką: %1$d%%</string>
+    <string-array name="journey_phases"><item>Brak danych</item><item>Nagrzewanie</item><item>Drukowanie</item><item>Pauza drukarki</item><item>Tempering</item><item>Wydruk ukończony</item><item>Wydruk anulowany</item><item>Błąd drukarki</item><item>Brak danych z drukarki</item><item>Wydruk ukończony · tempering</item></string-array>
+</resources>

@@ -23,6 +23,7 @@
 #include "safety.h"
 #include "ntc.h"
 #include "board_panda_breath.h"
+#include "fluid_provider.h"
 #include "control_lease.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -665,7 +666,7 @@ static esp_err_t status_get_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
-static esp_err_t settings_post_handler(httpd_req_t *req) {
+static esp_err_t fluid_pair_handler(httpd_req_t *req) {
     add_common_headers(req);
     if (reject_unauthorized(req)) return ESP_FAIL;
     cJSON *root = NULL;
@@ -675,6 +676,26 @@ static esp_err_t settings_post_handler(httpd_req_t *req) {
         return ESP_FAIL; // Close; never let HTTPD drain an unbounded slow body.
     }
 
+    cJSON *pair=cJSON_GetObjectItemCaseSensitive(root,"fluid_provider_token");
+    esp_err_t err=ESP_ERR_INVALID_ARG;
+    if(cJSON_IsString(pair) && root->child==pair && !pair->next) {
+        maintenance_scope_t slot __attribute__((cleanup(maintenance_release)))=maintenance_acquire();
+        err=slot.acquired?shu1_fluid_pair(pair->valuestring):ESP_ERR_INVALID_STATE;
+    }
+    cJSON_Delete(root);
+    if(err!=ESP_OK) httpd_resp_set_status(req,err==ESP_ERR_INVALID_ARG?"400 Bad Request":"409 Conflict");
+    return httpd_resp_sendstr(req,err==ESP_OK?"{\"ok\":true,\"restart_required\":true}":"{\"ok\":false}");
+}
+
+static esp_err_t settings_post_handler(httpd_req_t *req) {
+    add_common_headers(req);
+    if (reject_unauthorized(req)) return ESP_FAIL;
+    cJSON *root = NULL;
+    if (read_json_body(req, &root) != ESP_OK) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"invalid_json\"}");
+        return ESP_FAIL;
+    }
     SHU1_CONTROL_GUARD(policy_guard);
     cJSON *factory_reset = cJSON_GetObjectItem(root, "factory_reset");
     if (shu1_stop_requested(root)) {
@@ -1605,6 +1626,7 @@ esp_err_t shu1_api_server_start(void) {
     static const httpd_uri_t history = {.uri = "/api/history", .method = HTTP_GET, .handler = history_get_handler};
     static const httpd_uri_t status = {.uri = "/api/status", .method = HTTP_GET, .handler = status_get_handler};
     static const httpd_uri_t settings_post = {.uri = "/api/settings", .method = HTTP_POST, .handler = settings_post_handler};
+    static const httpd_uri_t fluid_pair = {.uri = "/api/v2/fluid/pair", .method = HTTP_POST, .handler = fluid_pair_handler};
     static const httpd_uri_t probe_post = {.uri = "/api/probe", .method = HTTP_POST, .handler = probe_post_handler};
     static const httpd_uri_t token_post = {.uri = "/api/token", .method = HTTP_POST, .handler = token_post_handler};
     static const httpd_uri_t token_v2_post = {.uri = "/api/v2/token", .method = HTTP_POST, .handler = token_post_handler};
@@ -1618,7 +1640,7 @@ esp_err_t shu1_api_server_start(void) {
     static const httpd_uri_t boot_inactive = {.uri = "/api/v2/boot-inactive", .method = HTTP_POST, .handler = boot_inactive_post_handler};
 
     const httpd_uri_t *routes[] = {
-        &health, &history, &status, &settings_post, &probe_post, &token_post,
+        &health, &history, &status, &settings_post, &fluid_pair, &probe_post, &token_post,
         &token_v2_post, &heartbeat_post, &heartbeat_v2_post, &events,
         &auth_check, &ota_info, &ota_update, &ota_update_v2, &boot_inactive,
     };

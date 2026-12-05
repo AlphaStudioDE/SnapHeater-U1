@@ -1,4 +1,6 @@
 #include "recorder.h"
+#include "app_config.h"
+#include <string.h>
 #include "app_state.h"
 #include "settings_store.h"
 #include "esp_timer.h"
@@ -19,6 +21,41 @@
 typedef struct { uint32_t seq, seconds; int16_t chamber, ptc, target; uint8_t flags, fault; } record_t;
 _Static_assert(sizeof(record_t)==16, "Recorder RAM budget changed");
 static record_t records[CAP];
+/* Parallel metadata preserves the seven-column v1 sample format. Upper bits
+ * identify an observed run within a boot, lower four bits identify its phase. */
+static uint32_t journeys[CAP];
+_Static_assert(sizeof(records)+sizeof(journeys)<15*1024,"History exceeds RAM budget");
+static unsigned run_id, previous_phase;
+static char last_file[sizeof(((shu1_printer_state_t *)0)->filename)];
+static uint32_t journey(const shu1_state_t *s, int64_t ms) {
+    const shu1_printer_state_t *p=&s->printer;
+    bool fresh=p->moonraker_connected && p->last_update_ms>0 && ms>=p->last_update_ms &&
+        ms-p->last_update_ms<=SHU1_PRINTER_STALE_MS;
+    const char *state=fresh?p->print_state:"";
+    unsigned phase=0;
+    if (!strcmp(state,"printing")) phase=2;
+    else if (!strcmp(state,"paused")) phase=3;
+    else if (s->settings.tempering_phase==SHU1_TEMPERING_ACTIVE &&
+             (previous_phase==2 || previous_phase==3 || previous_phase==4 ||
+              previous_phase==5 || previous_phase==8 || previous_phase==9))
+        phase=!strcmp(state,"complete") && (previous_phase==2 || previous_phase==3 || previous_phase==9) ? 9:4;
+    else if (s->settings.preheat_running) phase=1;
+    else if (!strcmp(state,"complete")) phase=5;
+    else if (!strcmp(state,"cancelled") || !strcmp(state,"canceled")) phase=6;
+    else if (!strcmp(state,"error")) phase=7;
+    else if (!fresh && (previous_phase==2 || previous_phase==3 || previous_phase==8)) phase=8;
+    if (phase>=5 && phase<=7 && !(previous_phase==2 || previous_phase==3 ||
+            previous_phase==4 || previous_phase==8)) phase=0;
+    bool start=phase==1 && previous_phase!=1;
+    if (phase==2 || phase==3) {
+        start=(!run_id || (previous_phase!=1 && previous_phase!=2 && previous_phase!=3 && previous_phase!=8) ||
+              (last_file[0] && p->filename[0] && strcmp(last_file,p->filename)));
+        if (p->filename[0]) snprintf(last_file,sizeof(last_file),"%s",p->filename);
+    }
+    if (start) { if (++run_id>=0x10000000u) run_id=1; if (phase==1) last_file[0]=0; }
+    previous_phase=phase;
+    return phase && run_id ? (run_id<<4)|phase : 0;
+}
 _Static_assert(sizeof(records)==11520, "Two-hour history must use 11.25 KiB");
 static uint32_t sequence;
 static char boot[17];
@@ -59,6 +96,7 @@ static void recorder_task(void *arg) {
                 .flags=(rt->heater_output_on?1:0)|(rt->fan_output_on?2:0)|(st->user_paused?4:0),
                 .fault=(uint8_t)rt->heater_fault};
             records[(r.seq-1)%CAP]=r;
+            journeys[(r.seq-1)%CAP]=journey(state,esp_timer_get_time()/1000);
         }
         uint64_t totals[2]={heater_total,fan_total};
         xSemaphoreGive(lock);
@@ -119,13 +157,14 @@ cJSON *shu1_recorder_page(uint32_t after) {
     cJSON *root=cJSON_CreateObject();
     if(!root) return NULL;
     if(!recorder_ready) {cJSON_Delete(root);return NULL;}
-    record_t page[PAGE]; unsigned count=0;
+    record_t page[PAGE]; uint32_t trace[PAGE]; unsigned count=0;
     xSemaphoreTake(lock,portMAX_DELAY);
     uint32_t last=sequence, first=last>CAP ? last-CAP+1:1;
     if(after>last) after=0; // New boot; caller also keys by boot ID.
     bool lost=after<first-1;
     uint32_t next=after;
     for(uint32_t i=after+1<first?first:after+1;i<=last && count<PAGE;i++) {
+        trace[count]=journeys[(i-1)%CAP];
         page[count++]=records[(i-1)%CAP]; next=i;
     }
     const uint32_t now_s=(uint32_t)(esp_timer_get_time()/1000000);
@@ -139,9 +178,13 @@ cJSON *shu1_recorder_page(uint32_t after) {
         cJSON_AddNumberToObject(root,"last",last)!=NULL &&
         cJSON_AddBoolToObject(root,"gap",lost)!=NULL;
     cJSON *rows=cJSON_AddArrayToObject(root,"samples");
+    cJSON *phases=cJSON_AddArrayToObject(root,"journeys");
+    ok=ok && phases!=NULL;
     ok=ok && rows!=NULL;
     for(unsigned i=0;i<count && ok;i++) {
         record_t *r=&page[i];
+        ok=cJSON_AddItemToArray(phases,cJSON_CreateNumber(trace[i]));
+        if(!ok) break;
         cJSON *row=cJSON_CreateArray();
         if(!row) {ok=false;break;}
         ok=cJSON_AddItemToArray(row,cJSON_CreateNumber(r->seq)) &&

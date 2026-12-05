@@ -32,6 +32,23 @@ class HistoryProtocolTest {
         val result=parseHistoryPage(page(first=81,last=800),device,0)
         assertTrue(result.gap); assertEquals(81L,result.samples.first().sequence)
     }
+    @Test fun journeyMetadataStaysAlignedAndOlderPagesRemainReadable() {
+        val raw=page(last=2)
+        assertEquals(0L,parseHistoryPage(raw,device,0).samples.first().journey)
+        raw.put("journeys",JSONArray().put(17).put(18))
+        assertEquals(listOf(17L,18L),parseHistoryPage(raw,device,0).samples.map { it.journey })
+        rejects(raw.put("journeys",JSONArray().put(17)))
+    }
+
+    @Test fun printStabilityExcludesMissingSamplesAndChangesOfTarget() {
+        fun point(seq:Long,temp:Double,target:Double)=TemperaturePoint(seq*10000,temp,60.0,target,false,"boot",seq,18)
+        val result=com.alphastudio.snapheateru1.ui.screens.summarizeJourney(listOf(
+            point(1,45.0,45.0),point(2,46.0,45.0),point(5,48.0,45.0),point(6,48.0,45.0),point(7,48.0,48.0)))
+        assertEquals(20000L,result.observedMs)
+        assertEquals(10000L,result.inBandMs)
+        assertEquals(30000L,result.coveredMs)
+        assertTrue(result.missing)
+    }
     @Test fun malformedAndWrongDevicePagesAreRejected() {
         rejects(page().put("device_id","FFFFFFFFFFFF"))
         rejects(page().put("next",31))

@@ -11,6 +11,7 @@
 #include "wifi_sta.h"
 #include "ntc.h"
 #include "heater.h"
+#include "fluid_provider.h"
 #include "safety.h"
 #include "api_server.h"
 #include "moonraker_client.h"
@@ -117,6 +118,7 @@ void app_main(void) {
     } else {
         if (shu1_api_server_start() != ESP_OK) ESP_LOGE(TAG, "REST unavailable");
         if (shu1_moonraker_start() != ESP_OK) ESP_LOGE(TAG, "Moonraker unavailable");
+        if (shu1_fluid_start() != ESP_OK) ESP_LOGW(TAG, "Fluid provider unavailable");
     }
 
     // The watched safety loop already completed a pass before services started.

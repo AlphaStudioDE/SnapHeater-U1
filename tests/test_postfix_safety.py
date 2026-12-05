@@ -118,4 +118,5 @@ int main(void) {
         self.assertIn('config.open_fn = api_connection_open', code)
         self.assertIn('guarded.handler = api_guarded_handler', code)
         self.assertNotRegex(code, r'(?m)^    httpd_uri_t \w+ =')  # user_ctx targets static storage
-        self.assertEqual(len(re.findall(r'static const httpd_uri_t \w+ =', code)), 15)
+        self.assertEqual(len(re.findall(r'static const httpd_uri_t \w+ =', code)), 16)
+        self.assertIn("&fluid_pair,", code[code.index("const httpd_uri_t *routes[]"):])

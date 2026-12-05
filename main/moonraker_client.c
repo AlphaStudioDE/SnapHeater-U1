@@ -5,6 +5,7 @@
  */
 
 #include "moonraker_client.h"
+#include "fluid_provider.h"
 #include "ws_message_buffer.h"
 #include "json_guard.h"
 #include "app_config.h"
@@ -823,6 +824,10 @@ static void apply_setup(setup_request_t *request) {
         else shu1_safety_latch_inhibit();
     }
     if(!error) {
+        if(strcmp(old.moonraker_host,g_devcfg.moonraker_host) ||
+           old.moonraker_port!=g_devcfg.moonraker_port ||
+           strcmp(old.moonraker_api_key,g_devcfg.moonraker_api_key))
+            shu1_fluid_suspend_until_restart();
         portENTER_CRITICAL(&g_setup_mux);g_key_set=g_devcfg.moonraker_api_key[0]!=0;portEXIT_CRITICAL(&g_setup_mux);
     }
     memset(&old,0,sizeof(old));memset(request,0,sizeof(*request));

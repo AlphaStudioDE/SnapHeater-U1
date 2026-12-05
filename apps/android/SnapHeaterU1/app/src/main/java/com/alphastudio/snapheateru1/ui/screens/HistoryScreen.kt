@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -37,19 +38,22 @@ fun HistoryScreen(history: TemperatureHistory, snapshot: HeaterSnapshot, recordi
     var points by remember(snapshot.deviceId) { mutableStateOf(emptyList<TemperaturePoint>()) }
     var gaps by remember(snapshot.deviceId) { mutableStateOf(emptyList<HistoryGap>()) }
     var hours by remember { mutableStateOf(2) }
+    var highlighted by remember(snapshot.deviceId,hours) { mutableStateOf<LongRange?>(null) }
+    var latestRecovery by remember(snapshot.deviceId) { mutableStateOf(0L) }
     var status by remember { mutableStateOf("") }
     var exporting by remember { mutableStateOf(false) }
     var eventLimit by remember(snapshot.deviceId) { mutableStateOf(100) }
     var events by remember(snapshot.deviceId) { mutableStateOf(emptyList<com.alphastudio.snapheateru1.data.RecordedEvent>()) }
     // Capture identity before the document picker; never export a newly selected heater.
-    var exportDevice by remember { mutableStateOf("") }
-    var report by remember { mutableStateOf("") }
+    var exportDevice by rememberSaveable { mutableStateOf("") }
+    var report by rememberSaveable { mutableStateOf("") }
     val done = stringResource(R.string.history_export_done)
     val failed = stringResource(R.string.history_error)
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch {
             exporting = true
             status = runCatching { withContext(Dispatchers.IO) {
+                require(exportDevice.matches(Regex("[a-fA-F0-9]{12}")))
                 context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use { history.export(exportDevice, it) }
                     ?: error("Cannot open document")
             }; done }.getOrElse { failed }
@@ -60,6 +64,7 @@ fun HistoryScreen(history: TemperatureHistory, snapshot: HeaterSnapshot, recordi
         if (uri != null) scope.launch {
             exporting = true
             status = runCatching { withContext(Dispatchers.IO) {
+                require(JSONObject(report).getInt("schema") == 1)
                 context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use { it.write(report) }
                     ?: error("Cannot open document")
             }; done }.getOrElse { failed }
@@ -70,8 +75,9 @@ fun HistoryScreen(history: TemperatureHistory, snapshot: HeaterSnapshot, recordi
         while (true) {
             runCatching { withContext(Dispatchers.IO) {
                 val since=System.currentTimeMillis()-hours*3600000L
-                history.read(snapshot.deviceId,since) to history.gaps(snapshot.deviceId,since)
-            } }.onSuccess { points=it.first;gaps=it.second }.onFailure { status = failed }
+                Triple(history.read(snapshot.deviceId,since),history.gaps(snapshot.deviceId,since),
+                    history.latestRecoveryCount(snapshot.deviceId))
+            } }.onSuccess { points=it.first;gaps=it.second;latestRecovery=it.third }.onFailure { status = failed }
             delay(10000)
         }
     }
@@ -93,7 +99,54 @@ fun HistoryScreen(history: TemperatureHistory, snapshot: HeaterSnapshot, recordi
             FilterChip(selected=hours==24, onClick={ hours=24 }, label={Text("24 h")})
         }
         if (points.size<2) Text(stringResource(R.string.history_empty))
-        else TemperatureChart(points,gaps)
+        else TemperatureChart(points,gaps,highlighted)
+        val recovered=remember(points) { points.filter { it.recovered } }
+        if(latestRecovery>0) Text(stringResource(R.string.last_recovery,latestRecovery))
+        if(recovered.isNotEmpty()) {
+            Text(stringResource(R.string.recovered_samples,recovered.size))
+            val spans=remember(recovered) {
+                recovered.fold(mutableListOf<Pair<TemperaturePoint,TemperaturePoint>>()) { list,p ->
+                    val last=list.lastOrNull()
+                    if(last!=null && last.second.segment==p.segment && last.second.sequence+1==p.sequence)
+                        list[list.lastIndex]=last.first to p
+                    else list.add(p to p)
+                    list
+                }
+            }
+            val fmt=SimpleDateFormat("dd.MM HH:mm:ss",Locale.getDefault())
+            spans.takeLast(4).asReversed().forEach { (first,last) ->
+                val range=first.time..last.time
+                FilterChip(selected=highlighted==range,onClick={ highlighted=if(highlighted==range) null else range },
+                    label={ Text(stringResource(R.string.recovery_fragment,last.sequence-first.sequence+1,
+                        fmt.format(Date(first.time)),fmt.format(Date(last.time)))) })
+            }
+        }
+        val runs=remember(points) { points.filter { it.journey>0 }.groupBy { it.segment to (it.journey ushr 4) } }
+        val phaseNames=androidx.compose.ui.res.stringArrayResource(R.array.journey_phases)
+        if(runs.isNotEmpty()) Text(stringResource(R.string.journey_title),style=MaterialTheme.typography.titleLarge)
+        runs.values.toList().takeLast(5).asReversed().forEach { run ->
+            val fmt=SimpleDateFormat("dd.MM HH:mm:ss",Locale.getDefault())
+            val summary=remember(run) { summarizeJourney(run) }
+            OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+                summary.transitions.forEach { point -> Text(fmt.format(Date(point.time))+" · "+
+                    phaseNames.getOrElse((point.journey and 15).toInt()){phaseNames[0]}) }
+                summary.reachedAt?.let { Text(stringResource(R.string.journey_target,fmt.format(Date(it)))) }
+                summary.reachedAt?.let { reached ->
+                    if((run.first().journey and 15)==1L)
+                        Text(stringResource(R.string.journey_elapsed,(reached-run.first().time)/1000))
+                }
+                if(summary.spanMs>0) Text(stringResource(R.string.journey_coverage,
+                    (100*summary.coveredMs/summary.spanMs).toInt()))
+                if(summary.observedMs>0) Text(stringResource(R.string.journey_stability,
+                    (100*summary.inBandMs/summary.observedMs).toInt(),summary.observedMs/1000))
+                if(summary.missing) Text(stringResource(R.string.journey_partial))
+                events.filter { it.time in run.first().time..run.last().time &&
+                    it.level in listOf("warn","warning","error","critical") }.forEach { event ->
+                    Text((if(event.approximate) "≈ " else "")+fmt.format(Date(event.time))+" · "+
+                        com.alphastudio.snapheateru1.data.eventDescription(context,event.code))
+                }
+            } }
+        }
         Text(stringResource(R.string.error_history_title),style=MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.error_history_note),style=MaterialTheme.typography.bodySmall)
         if(snapshot.sensorFreezeWarningMs>0) Text(
@@ -147,7 +200,7 @@ fun HistoryScreen(history: TemperatureHistory, snapshot: HeaterSnapshot, recordi
 }
 
 @Composable
-internal fun TemperatureChart(points: List<TemperaturePoint>, gaps: List<HistoryGap>) {
+internal fun TemperatureChart(points: List<TemperaturePoint>, gaps: List<HistoryGap>,highlighted:LongRange?=null) {
     val colors=listOf(Color(0xFF35B6F2),Color(0xFFFFA144),Color(0xFF76CE9B))
     val temperatures=points.flatMap {listOfNotNull(it.chamber,it.ptc,it.target)}
     val maximum = maxOf(60.0, (temperatures.maxOrNull() ?: 55.0)+5).toFloat()
@@ -155,6 +208,11 @@ internal fun TemperatureChart(points: List<TemperaturePoint>, gaps: List<History
     val span=(points.last().time-points.first().time).coerceAtLeast(1).toFloat()
     Text("${maximum.toInt()} °C", style=MaterialTheme.typography.labelSmall)
     Canvas(Modifier.fillMaxWidth().height(220.dp)) {
+        highlighted?.let {
+            val x=(it.first-points.first().time)/span*size.width
+            val width=((it.last-it.first)/span*size.width).coerceAtLeast(3f)
+            drawRect(Color.Cyan.copy(alpha=.18f),Offset(x,0f),androidx.compose.ui.geometry.Size(width,size.height))
+        }
         for(i in 0..4) {
             val y=size.height*i/4
             drawLine(Color.Gray.copy(alpha=.25f),Offset(0f,y),Offset(size.width,y))
@@ -166,6 +224,10 @@ internal fun TemperatureChart(points: List<TemperaturePoint>, gaps: List<History
             drawLine(Color.Red.copy(alpha=.5f),Offset(x,0f),Offset(x,size.height),2f)
         }
         points.zipWithNext().forEach { (a,b) ->
+            if(b.recovered) {
+                val x=(b.time-points.first().time)/span*size.width
+                drawLine(Color.Cyan,Offset(x,size.height-3f),Offset(x,size.height),2f)
+            }
             // Never interpolate an offline interval.
             if(b.time-a.time in 1..30_000 && a.segment==b.segment &&
                 (a.segment=="phone" || b.sequence==a.sequence+1)) {

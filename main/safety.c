@@ -1094,7 +1094,7 @@ static void control_task(void *arg) {
         shu1_sensor_sample_t sample = {0};
         shu1_runtime_t rt = shu1_state_get_runtime();
         shu1_settings_t st = shu1_state_get_settings();
-        const uint32_t command_epoch = shu1_state_command_epoch();
+        uint32_t command_epoch = shu1_state_command_epoch();
         // Do not carry a completion edge across OFF/new commands between ticks.
         if (auto_context_epoch != command_epoch) {
             g_auto_print_context_seen = false;
@@ -1104,6 +1104,15 @@ static void control_task(void *arg) {
         shu1_printer_state_t pr = shu1_state_get_printer();
         shu1_control_snapshot_t ctl_snapshot;
         shu1_control_snapshot(&ctl_snapshot);
+        if (ctl_snapshot.owner==SHU1_CONTROL_FLUID && shu1_fluid_deadline_expired(esp_timer_get_time())) {
+            shu1_heater_cut_power();
+            shu1_settings_stop(&st);
+            shu1_control_release_any();
+            shu1_state_update_settings_command(&st);
+            command_epoch=shu1_state_command_epoch();
+            shu1_control_snapshot(&ctl_snapshot);
+            shu1_event_log_add("warn","fluid_lease_expired","Fluid job stopped locally");
+        }
         if (ctl_snapshot.lease_active && shu1_control_lease_expired()) {
             // The phone owns command access, not task execution. Invalidate its
             // expired token while retaining the accepted local job and deadlines.

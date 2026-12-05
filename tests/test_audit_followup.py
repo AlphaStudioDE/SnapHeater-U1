@@ -54,7 +54,10 @@ int main(void) {
         for name in ("settings", "heartbeat", "probe", "token"):
             body = audit.function("api_server.c", f"static esp_err_t {name}_post_handler(")
             self.assertIn("return ESP_FAIL;", body[body.index("if (read_json_body"):][:300])
-        self.assertEqual(len(errors), 4)
+        pair = audit.function("api_server.c", "static esp_err_t fluid_pair_handler(")
+        self.assertIn("return ESP_FAIL;", pair[pair.index("if (read_json_body"):][:300])
+        self.assertIn("if (reject_unauthorized(req)) return ESP_FAIL;", pair)
+        self.assertEqual(len(errors), 5)
         self.assertIn("config.recv_wait_timeout=1", code.replace(" ", ""))
         self.assertNotIn("if (reject_unauthorized(req)) return ESP_OK", code)
         ota = audit.function("api_server.c", "static esp_err_t ota_update_post_handler(")

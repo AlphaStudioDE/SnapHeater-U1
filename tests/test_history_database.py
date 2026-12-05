@@ -19,6 +19,19 @@ class HistoryDatabaseTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
 
+    def test_latest_recovery_counts_one_device_boot_and_batch_across_pages(self):
+        body=self.source.split("fun latestRecoveryCount",1)[1]
+        query=re.search(r'rawQuery\("""(.*?)"""',body,re.S)[1]
+        def count():
+            return self.db.execute(query,("A","A")).fetchone()[0]
+        self.assertEqual(count(),0)
+        insert="INSERT OR IGNORE INTO sample_meta VALUES(?,?,?,0,?)"
+        self.db.executemany(insert,[("A","old",1,2),("A","old",2,2),("A","new",1,2),
+                                    ("B","new",1,2),("A","new",1,2),("A","new",3,0)])
+        self.assertEqual(count(),1)
+        self.db.execute(insert,("A","new",2,2))
+        self.assertEqual(count(),2)
+
     def sample(self, seq=1, device="AABBCCDDEEFF", boot="0123456789abcdef"):
         self.db.execute("INSERT OR IGNORE INTO device_samples VALUES (?,?,?,?,?,?,?,?,?,?)",
                         (device,boot,seq,seq*10000,35.1,42.2,45,0,0,0))

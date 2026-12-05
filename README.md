@@ -28,6 +28,9 @@
 </p>
 
 **Connect → monitor → choose a task → review history.**
+
+**Development since v1.0.0.** Builds from `main` add a print timeline, highlight temperature samples recovered after reconnection, and support the Fluid DIY chamber heater screen. [Fluid pairing guide](docs/FLUID.md).
+
 [Open the screenshot gallery](docs/GALLERY.md).
 This overview uses interface screenshots, not evidence of a live heater test. Dashboard
 readings and History data are illustrative. Earlier dashboard/mode captures

@@ -50,6 +50,7 @@ static inline void shu1_identity_step(shu1_identity_t *w, float a, float b,
     /* Upcoming demand is not evidence of energy already applied. OFF intervals
      * cannot vote; do not bridge them with a window containing residual heat. */
     if (!applied_on) {
+        w->baseline[0] = a; w->baseline[1] = b;
         w->window[0] = a; w->window[1] = b; w->window_us = now;
         w->votes = 0; w->candidate = 0;
         return;
