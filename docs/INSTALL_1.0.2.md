@@ -1,8 +1,20 @@
 # SnapHeater U1 1.0.2 installation and recovery
 
-**Local candidate for original Panda Breath ESP32-C3 V1.0/V1.0.1 electronics. Hardware qualification is pending.** Do not use this package on AirGuard 300. Read the [safety status](SAFETY_STATUS.md) and [risk notice](HARDWARE_LIABILITY_DISCLAIMER.md). These instructions document the intended workflow for a qualified test. The package does not authorize an unattended run.
+[Release files](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.2) · [Aktualizacja po polsku](UPDATE_1.0.2_PL.md) · [Changes](RELEASE_1.0.2.md)
+
+**Testing prerelease for original Panda Breath ESP32-C3 V1.0/V1.0.1 electronics. Hardware qualification is pending.** Do not use this package on AirGuard 300. Read the [safety status](SAFETY_STATUS.md) and [risk notice](HARDWARE_LIABILITY_DISCLAIMER.md). These instructions document the intended workflow for a qualified test. Keep powered heater tests on hold pending bench qualification.
+
+## Choose the right update path
+
+| Current installation | Next step |
+|---|---|
+| SnapHeater 1.0.1 | Check LAN access in your current app, update the APK, then use LAN to update Panda. Return to BLE only once both versions match. |
+| Stock Panda Breath | Review the stock procedure below. The SnapHeater app cannot update a device that still runs stock. |
+| Unknown board, unreachable device or active fault | Stop and establish device identity, recovery and a healthy idle state first. |
 
 ## Identify the files
+
+Open **Assets** on the release page. Download the tester ZIP and extract it, or fetch the two individual files and the checksums. The automatically generated source archives contain the source code.
 
 - `SnapHeater-U1-1.0.2-ota.bin` is an **application-only** image. Never flash it at address `0x0`.
 - `SnapHeater-U1-Android-1.0.2-debug.apk` is the Android 8+ companion, version code 9, debug-signed, with visual preview disabled.
@@ -21,11 +33,17 @@ The intended path uses the manufacturer's web firmware updater with the applicat
 ## Upgrading an existing SnapHeater
 
 1. **Prepare LAN first.** The 1.0.2 BLE protocol requires matching firmware and app versions. Before replacing the old app, confirm that the correct Panda already joins Wi-Fi and that you have its LAN address and access token. If necessary, use the matching old app's BLE setup first. Do not proceed if LAN access cannot be verified.
-2. Install the matching 1.0.2 Android APK. An in-place update requires the same signing certificate. If Android rejects it, preserve your data and investigate the signing mismatch. Do not remove the old installation to force an update.
+2. Install the matching 1.0.2 Android APK. The published 1.0.1 and 1.0.2 APKs have the same application ID and [Android signing certificate](https://developer.android.com/studio/publish/app-signing). If Android rejects it, preserve your data and investigate the signing mismatch. Do not remove the old installation to force an update.
 3. Connect over LAN to the known device. Verify its full ID and status. Select **Turn heating off**, cancel schedules and wait for an explicit OFF confirmation. A paused job is still a job. The fan must have stopped.
 4. Open **Settings → Firmware update (OTA)** and enable **Allow updates over LAN**. This option is stored on the Panda and defaults to off. Wait for readiness. In 1.0.2 both instantaneous and averaged readings must remain below 30 °C for at least five seconds with fresh sensors and valid synchronization. An older installed image enforces its own checks until upgraded. Never adjust calibration to bypass this condition.
 5. Select **Choose .bin file**, choose the OTA BIN, verify the intended device and confirm **Upload and restart**. The update writes the inactive application slot. Keep power and the network stable. BLE does not transfer firmware.
-6. Reconnect after restart. Confirm the same device ID, firmware version 1.0.2, a new boot and healthy local self-test. A successful upload alone does not establish a successful boot. If the outcome is uncertain, check the device before any retry. Turn LAN updates back off after verification.
+6. Reconnect after restart. Confirm the same device ID, firmware version 1.0.2 and a healthy local self-test. A successful upload alone does not establish a successful boot. If the outcome is uncertain, check the device before any retry. Turn LAN updates back off after verification.
+
+### Check what actually booted
+
+From the same trusted LAN, open `http://PANDA_IP/api/health` with the device's actual IP address. Verify `device_id`, `version` equal to `1.0.2` and `true` for `ok`, `self_test` and `control_healthy`. For the published BIN, `image_id` must match `app_elf_sha256` in `manifest.json`. These checks cover software state. They cannot verify SSR isolation or fan rotation.
+
+If the old version appears or the result is uncertain, keep heating off and check the reported version and errors before any further action. A bootloader with [rollback support](https://docs.espressif.com/projects/esp-idf/en/v5.3.3/esp32c3/api-reference/system/ota.html) may have returned to the previous slot.
 
 An unexpected restart during a heating session may leave a fault latch. Resolve the cause and let cooling finish before using **Clear fault** where available. Never restart a job to test an unresolved fault. Stop testing and obtain qualified assistance if behavior, noise, temperature or odor is abnormal.
 

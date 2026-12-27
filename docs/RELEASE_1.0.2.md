@@ -1,6 +1,10 @@
 # SnapHeater U1 1.0.2
 
-**Local candidate for software verification.** The firmware and the Android app form a matched pair. This package has no hardware qualification. Read [Safety status](SAFETY_STATUS.md) and [Installation and recovery](INSTALL_1.0.2.md) before considering a device test.
+**[Testing prerelease 1.0.2](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.2)** · [Aktualizacja po polsku](UPDATE_1.0.2_PL.md)
+
+**Before replacing the 1.0.1 app, verify that LAN control works for your Panda.** Update the app first and use LAN for the firmware update. BLE needs both ends on the new protocol.
+
+This package has no hardware qualification. Read [Safety status](SAFETY_STATUS.md) and [Installation and recovery](INSTALL_1.0.2.md) before considering a device test.
 
 ## Five corrections to heater control
 

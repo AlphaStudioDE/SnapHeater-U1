@@ -1,4 +1,4 @@
-# Build the 1.0.2 candidate locally
+# Build the 1.0.2 testing package locally
 
 Use a fresh checkout with ESP-IDF 5.3.5, the committed dependency lock, JDK 17, Gradle 8.10.2, Android SDK 35 and Build Tools 35.0.0. Run from the repository root in an activated ESP-IDF environment. Use a fresh build directory and a new generated configuration filename to avoid inheriting cached options.
 
@@ -23,4 +23,4 @@ python -B tools/package_release.py --build build-102 --apk "$apk" --out build-10
 python -m zipfile -t build-102/package/SnapHeater-U1-1.0.2-tester.zip
 ```
 
-The archive contains only approved files. A debug certificate can differ between machines. Review the [build metadata](BUILD_PROVENANCE.md) and [hardware gates](SAFETY_STATUS.md) before considering distribution. Nothing in these commands flashes, publishes or installs software.
+The default manifest marks a local candidate. The `--prerelease` flag on the packaging command marks a reviewed testing package without publishing it. The archive contains only approved files. A debug certificate can differ between machines. Review the [build metadata](BUILD_PROVENANCE.md) and [hardware gates](SAFETY_STATUS.md) before considering distribution. Nothing in these commands flashes, publishes or installs software.

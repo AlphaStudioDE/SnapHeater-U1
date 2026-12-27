@@ -4,23 +4,18 @@
 <p align="center"><strong>Your chamber heater. Connected to your print.</strong></p>
 <p align="center">Open firmware for original Panda Breath electronics • Android companion • Snapmaker U1 integration</p>
 
-[![Firmware](https://img.shields.io/badge/firmware-1.0.2-orange)](docs/RELEASE_1.0.2.md)
+[![Firmware](https://img.shields.io/badge/firmware-1.0.2-orange)](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.2)
 [![Status](https://img.shields.io/badge/status-hardware_checks_pending-orange)](docs/SAFETY_STATUS.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> **1.0.2 local candidate.** Heater, fan and panel support are enabled. Boot starts with heat OFF.
-> Keep powered testing and distribution on hold pending bench qualification.
-> Test at your own risk, continuously supervise operation and report abnormalities.
-> This software is provided without warranty; authors and contributors disclaim
-> liability to the extent permitted by applicable law. This notice does not make
-> the device safe. Read the [testing and risk notice](docs/HARDWARE_LIABILITY_DISCLAIMER.md)
-> and [known limitations](docs/SAFETY_STATUS.md) before installing.
+**[Download the 1.0.2 testing release](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.2)** · [What changed](docs/RELEASE_1.0.2.md) · [Upgrade guide](docs/INSTALL_1.0.2.md) · [Aktualizacja po polsku](docs/UPDATE_1.0.2_PL.md)
 
-[Changes in 1.0.2](docs/RELEASE_1.0.2.md) ·
-[Install / OTA guide](docs/INSTALL_1.0.2.md) ·
-[Polski](docs/README_PL.md) ·
-[Feature status](FEATURE_MATRIX.md) ·
-[Report a problem](https://github.com/AlphaStudioDE/SnapHeater-U1/issues/new/choose)
+> [!WARNING]
+> **Hardware qualification is pending.** This prerelease includes live heater, fan and panel support. Heating starts OFF. Keep powered heater tests on hold until the [bench checks](docs/SAFETY_STATUS.md) pass. Review the [testing and risk notice](docs/HARDWARE_LIABILITY_DISCLAIMER.md). Test at your own risk, supervise the unit and report anything abnormal.
+
+**Upgrading from 1.0.1?** Verify LAN access with your existing app before replacing it. The new Bluetooth protocol needs both ends on 1.0.2. Update the Android app first, then use LAN for the Panda update. If the connection drops, verify the running version before retrying.
+
+[Polski](docs/README_PL.md) · [Feature status](FEATURE_MATRIX.md) · [Report a problem](https://github.com/AlphaStudioDE/SnapHeater-U1/issues/new/choose)
 
 ## More than a temperature setting
 

@@ -1,6 +1,6 @@
 # Safety status for 1.0.2
 
-**Software candidate. Hardware qualification is open.** Keep powered heater testing and distribution on hold until the applicable qualified bench checks below pass. The [risk notice](HARDWARE_LIABILITY_DISCLAIMER.md) applies throughout.
+**Testing prerelease. Hardware qualification is open.** The downloadable build includes live actuator support. Keep powered heater tests on hold until the relevant checks below have been completed on a qualified bench. The [risk notice](HARDWARE_LIABILITY_DISCLAIMER.md) applies throughout.
 
 ## What the software requests
 

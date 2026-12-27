@@ -40,6 +40,7 @@ def main():
     parser.add_argument('--apk', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--aapt', type=Path, required=True)
+    parser.add_argument('--prerelease', action='store_true', help='Label a reviewed public testing package')
     args = parser.parse_args()
     version = re.search(r'#define SHU1_FW_VERSION\s+"([^"]+)"', (ROOT/'main/app_config.h').read_text()).group(1)
     assert version == '1.0.2', 'Review package naming/policy for each release'
@@ -89,6 +90,7 @@ def main():
     shutil.copyfile(args.apk, out/apk_name)
     documents = {
         'INSTALL.md': 'docs/INSTALL_1.0.2.md',
+        'UPDATE-PL.md': 'docs/UPDATE_1.0.2_PL.md',
         'TESTING-RISK-NOTICE.md': 'docs/HARDWARE_LIABILITY_DISCLAIMER.md',
         'SAFETY-STATUS.md': 'docs/SAFETY_STATUS.md',
         'RELEASE-NOTES.md': 'docs/RELEASE_1.0.2.md',
@@ -106,7 +108,8 @@ def main():
         text = (ROOT/source).read_text(encoding='utf-8')
         (out/name).write_text(package_links(text, Path(source).parent, names), encoding='utf-8')
     provenance.update({
-        'status': 'local-candidate', 'app_elf_sha256': raw[176:208].hex(),
+        'status': 'testing-prerelease' if args.prerelease else 'local-candidate',
+        'app_elf_sha256': raw[176:208].hex(),
         'android_version': version, 'android_version_code': 9,
         'visual_preview_available': False,
         'android_build_type': 'debug/testing; not production-signed',

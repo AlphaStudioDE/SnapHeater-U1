@@ -1,6 +1,6 @@
 # SnapHeater U1 build and test plan
 
-> **1.0.2 local candidate.** See the [installation and recovery guide](docs/INSTALL_1.0.2.md). Hardware qualification is pending.
+> **1.0.2 testing prerelease.** See the [installation and recovery guide](docs/INSTALL_1.0.2.md). Hardware qualification is pending.
 
 Target: original Panda Breath ESP32-C3 electronics, not AirGuard 300.
 This source update is not a hardware-qualified binary release.

@@ -8,7 +8,7 @@ The app provides a connection wizard, saved heaters, task-oriented controls,
 pause/stop, temperature charts, event history, CSV/report export and LAN OTA.
 Printer monitoring and job execution run on Panda, not on the phone.
 
-The local 1.0.2 candidate pairs with the matching firmware for framed BLE transfers. Confirm LAN access before upgrading an older pair. See [the control contract](../../../docs/APP_CONTROL_CONTRACT.md).
+The [1.0.2 Android testing APK](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.2) pairs with the matching firmware for framed BLE transfers. Confirm LAN access before upgrading an older pair. See [the control contract](../../../docs/APP_CONTROL_CONTRACT.md).
 It is not a production-signed or Play Store build. Keep the installed app's data:
 do not uninstall to resolve a signature mismatch without first exporting history.
 

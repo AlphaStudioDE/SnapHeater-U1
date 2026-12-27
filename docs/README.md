@@ -4,7 +4,7 @@
 
 1. [Safety status and open hardware checks](SAFETY_STATUS.md) and [risk notice](HARDWARE_LIABILITY_DISCLAIMER.md)
 2. [Release notes and audit corrections](RELEASE_1.0.2.md)
-3. [Installation, Android upgrade and return to stock](INSTALL_1.0.2.md)
+3. [Downloads](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.2), [Android upgrade and return to stock](INSTALL_1.0.2.md) and [Aktualizacja po polsku](UPDATE_1.0.2_PL.md)
 4. [Features](../FEATURE_MATRIX.md), [gallery](GALLERY.md) and [Polski](README_PL.md)
 
 ## Integration and engineering

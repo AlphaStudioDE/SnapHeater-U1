@@ -1,7 +1,8 @@
 # Changelog
 
-## SnapHeater U1 1.0.2 local candidate
+## SnapHeater U1 1.0.2 testing prerelease
 
+- [Downloads](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.2) · [Upgrade from 1.0.1](docs/INSTALL_1.0.2.md) · [Aktualizacja po polsku](docs/UPDATE_1.0.2_PL.md)
 - Reduced stack use during panel STOP and BLE service operations. Recheck cooling after a temperature rebound.
 - Stop AUTO on invalid print context. Keep FluidU1 deadlines independent of preference writes. Enforce consistent drying targets.
 - Match device identity, confirm OFF, page BLE snapshots and strengthen OTA eligibility and startup diagnostics.
