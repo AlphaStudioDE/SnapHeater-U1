@@ -73,7 +73,8 @@ void shu1_heater_set(bool heater_on, bool fan_on) {
     if (!heater_on || !fan_on) shu1_heater_cut_power();
     shu1_fan_triac_set(fan_on);
 #if CONFIG_SHU1_ENABLE_HEATER_OUTPUT
-    bool heater_interlock_ok = fan_on && shu1_fan_triac_is_running();
+    bool heater_interlock_ok = fan_on && shu1_fan_triac_is_running() &&
+        shu1_fan_triac_zero_cross_stats().signal_present;
     bool physical_heater_on = heater_on && heater_interlock_ok &&
         shu1_session_journal_ready() &&
         !shu1_safety_latch_is_set() && !shu1_safety_latch_is_inhibited();
@@ -85,21 +86,12 @@ void shu1_heater_set(bool heater_on, bool fan_on) {
 #endif
     write_gpio_if_valid(CONFIG_SHU1_STATUS_LED_GPIO, physical_heater_on || fan_on, true);
 
-    shu1_runtime_t rt = shu1_state_get_runtime();
-#if CONFIG_SHU1_ENABLE_HEATER_OUTPUT
-    rt.heater_output_on = physical_heater_on;
-#else
-    rt.heater_output_on = false;
-#endif
-    rt.fan_output_on = shu1_fan_triac_is_running();
-    shu1_state_update_runtime(&rt);
+    shu1_state_outputs(physical_heater_on, shu1_fan_triac_is_running(), true);
 }
 
 void shu1_heater_cut_power(void) {
     write_gpio_if_valid(CONFIG_SHU1_HEATER_GPIO, false, CONFIG_SHU1_HEATER_ACTIVE_HIGH);
-    shu1_runtime_t rt = shu1_state_get_runtime();
-    rt.heater_output_on = false;
-    shu1_state_update_runtime(&rt);
+    shu1_state_outputs(false, false, false);
 }
 
 void shu1_heater_force_off(void) {
@@ -107,10 +99,7 @@ void shu1_heater_force_off(void) {
     shu1_fan_triac_force_off();
     write_gpio_if_valid(CONFIG_SHU1_STATUS_LED_GPIO, false, true);
 
-    shu1_runtime_t rt = shu1_state_get_runtime();
-    rt.heater_output_on = false;
-    rt.fan_output_on = false;
-    shu1_state_update_runtime(&rt);
+    shu1_state_outputs(false, false, true);
 }
 
 esp_err_t shu1_heater_probe_pulse(shu1_output_t output, int duration_ms) {

@@ -10,7 +10,7 @@ class PostfixSafetyTests(unittest.TestCase):
     def test_off_cannot_be_revived_by_print_completion(self):
         helpers = '\n'.join(audit.function('safety.c', signature) for signature in (
             'static bool str_eq(', 'static bool printer_state_is_printing(',
-            'static bool printer_state_is_complete_or_idle(', 'static bool printer_data_fresh(',
+            'static bool printer_state_is_complete(', 'static bool printer_state_is_paused(', 'static bool printer_data_fresh(',
             'static void update_auto_context('))
         self.compile(audit.COMMON + r'''
 static bool g_auto_print_context_seen;
@@ -19,13 +19,13 @@ static int tempering_calls;
 static void shu1_event_log_add(const char *a,const char *b,const char *c) {}
 static void shu1_ble_notify_status_now(void) {}
 static void start_tempering_if_user_enabled(shu1_settings_t *s,const shu1_runtime_t *r,int64_t n) {tempering_calls++;}
-''' + helpers + audit.function('api_server.c', 'static void apply_safe_stop(') + r'''
+''' + audit.function("app_state.c","void shu1_settings_stop(") + helpers + audit.function('transport_policy.h', 'static inline void apply_safe_stop(') + r'''
 int main(void) {
  shu1_runtime_t r={0};
  for(int finish=0;finish<=2;finish++) {
   shu1_settings_t s={.work_mode=SHU1_MODE_AUTO,.work_on=true,
    .finish_conditioning_mode=finish,.tempering_enabled=true,.keep_warm_max_min=60};
-  shu1_printer_state_t p={.moonraker_connected=true,.last_update_ms=1000};
+  shu1_printer_state_t p={.moonraker_connected=true,.klippy_ready=true,.subscribed=true,.webhooks_state="ready",.last_update_ms=1000};
   strcpy(p.normalized_state,"printing");strcpy(p.print_state,"printing");
   update_auto_context(&s,&p,&r,1000);assert(g_auto_print_context_seen);
   apply_safe_stop(&s);tempering_calls=0;
@@ -38,7 +38,7 @@ int main(void) {
  // A legitimate active Keep Warm job still continues, then expires without revival.
  shu1_settings_t s={.work_mode=SHU1_MODE_AUTO,.work_on=true,
   .finish_conditioning_mode=SHU1_FINISH_KEEP_WARM,.keep_warm_max_min=1};
- shu1_printer_state_t p={.moonraker_connected=true,.last_update_ms=1000};
+ shu1_printer_state_t p={.moonraker_connected=true,.klippy_ready=true,.subscribed=true,.webhooks_state="ready",.last_update_ms=1000};
  strcpy(p.normalized_state,"printing");update_auto_context(&s,&p,&r,1000);
  strcpy(p.normalized_state,"complete");update_auto_context(&s,&p,&r,1000);
  assert(s.work_on&&s.keep_warm_active);
@@ -49,7 +49,7 @@ int main(void) {
 }
 ''')
         code = audit.source('safety.c')
-        self.assertIn('auto_context_epoch != command_epoch', code)
+        self.assertIn('auto_context_epoch != st.job_id', code)
         self.assertNotIn('s->work_on = true;', audit.function('safety.c', 'static void update_auto_context('))
 
     def test_ble_full_frame_before_admission(self):

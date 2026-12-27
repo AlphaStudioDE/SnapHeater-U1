@@ -9,7 +9,7 @@
 #include "sdkconfig.h"
 
 #define SHU1_FW_NAME        "SnapHeater U1"
-#define SHU1_FW_VERSION     "1.0.1"
+#define SHU1_FW_VERSION     "1.0.2"
 #define SHU1_DEFAULT_MATERIAL_MISMATCH_WARNING_ENABLED 1
 #define SHU1_PROJECT_URL    "https://github.com/AlphaStudioDE/SnapHeater-U1"
 
@@ -141,7 +141,7 @@
 
 // Auto-mode print-aware policy.
 // Preheat, drying and manual power-on modes are intentionally independent of U1 state.
-#define SHU1_AUTO_PAUSE_ERROR_HOLD_ENABLED 1
+// Only explicit pause may hold heat, subject to the per-job setting.
 #define SHU1_DEFAULT_TEMPERING_ENABLED     CONFIG_SHU1_DEFAULT_TEMPERING_ENABLED
 #define SHU1_DEFAULT_TEMPERING_END_TEMP_C  CONFIG_SHU1_DEFAULT_TEMPERING_END_TEMP_C
 #define SHU1_DEFAULT_TEMPERING_DURATION_MIN CONFIG_SHU1_DEFAULT_TEMPERING_DURATION_MIN
@@ -239,7 +239,6 @@
 #define SHU1_LANG_DE 1
 #define SHU1_LANG_PL 2
 
-#define SHU1_HISTORY_SLOTS 120
 #define SHU1_DEFAULT_HISTORY_SAMPLE_SEC 30
 
 #define SHU1_OTA_IDLE          0

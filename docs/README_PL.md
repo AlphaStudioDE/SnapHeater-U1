@@ -1,4 +1,4 @@
-# SnapHeater U1 1.0.1
+# SnapHeater U1 1.0.2
 
 **Twoja grzałka komory. Połączona z Twoim wydrukiem.**
 
@@ -6,7 +6,8 @@ Otwarte firmware dla oryginalnej elektroniki Panda Breath, aplikacja Android
 i bezpośrednia integracja z drukarką Snapmaker U1 przez Moonraker.
 Nie jest to firmware dla AirGuard 300.
 
-> **Wersja testowa, nie stabilna.** Testujesz na własną odpowiedzialność.
+> **Lokalny kandydat 1.0.2.** Do czasu kwalifikacji sprzętowej wstrzymaj próby z grzaniem i dystrybucję.
+> Obsługa grzałki, wentylatora i przycisków jest włączona. Rozruch zaczyna się od OFF.
 > Należy stale nadzorować urządzenie i zgłaszać nieprawidłowości. Oprogramowanie
 > udostępniamy bez gwarancji; autorzy wyłączają odpowiedzialność za szkody
 > w zakresie dopuszczalnym przez obowiązujące prawo. Nie jest to zapewnienie
@@ -32,10 +33,12 @@ Nie obiecujemy potwierdzonej poprawy jakości wydruków, oszczędności energii 
 większego bezpieczeństwa niż stock — takie porównania wymagają pomiarów.
 Powiadomienia telefonu nie są gwarantowane i nie zastępują nadzoru.
 
-[Pobierz wydanie](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.1) ·
-[Instrukcja instalacji / OTA](INSTALL_1.0.1.md) · [Stan funkcji](../FEATURE_MATRIX.md) ·
+Przed wymianą aplikacji 1.0.1 sprawdź dostęp do Pandy przez LAN. Nowe BLE wymaga zgodnych wersji aplikacji i firmware. Suszenie ma zakres 40–55 °C. Telefon po poleceniu STOP czeka na potwierdzenie wyłączenia grzania z właściwej Pandy. Nadmuch może dalej chłodzić urządzenie.
+
+[Co zmieniło się w 1.0.2](RELEASE_1.0.2.md) ·
+[Instrukcja instalacji / OTA](INSTALL_1.0.2.md) · [Stan funkcji](../FEATURE_MATRIX.md) ·
 [Galeria](GALLERY.md) · [Opis projektu i Innovation Fund](PROJECT_STORY.md).
 
-Projekt został reanimowany dzięki odkryciom **plastikmana, autora
+Projekt wrócił do życia dzięki pracy nad sterowaniem wentylatorem Pandy autorstwa **plastikmana, autora
 [DragonBreath](https://github.com/plastikman/DragonBreath)**.
 SnapHeater pozostaje niezależnym projektem z własną aplikacją i funkcjami U1.

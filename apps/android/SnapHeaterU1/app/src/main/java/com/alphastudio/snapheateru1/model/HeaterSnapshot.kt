@@ -7,6 +7,8 @@
 package com.alphastudio.snapheateru1.model
 
 data class HeaterSnapshot(
+    val stopConfirmed: Boolean = false,
+    val sensorIdentityCandidate: Int = 0,
     val settingsPersistenceKnown: Boolean = false,
     val settingsPending: Boolean = false,
     val settingsPersistOk: Boolean = false,
@@ -94,6 +96,8 @@ data class HeaterSnapshot(
     val symbiontModeEnabled: Boolean = false,
     val ventilationStatus: String = "",
     val symbiontVentilationAllowed: Boolean = false,
+    val otaEnabled: Boolean = false,
+    val otaReady: Boolean = false,
     val otaRollbackReady: Boolean = false,
     val hardwareMapName: String = "panda_breath_accepted",
     val hardwareSafetyState: String = "heater_output_build_enabled_runtime_latch_required",

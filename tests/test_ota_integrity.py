@@ -25,6 +25,8 @@ typedef struct { char project_name[32], version[32]; } esp_app_desc_t;
 typedef int mbedtls_sha256_context;
 static const esp_partition_t slot={8192,4096,"ota_1"};
 static bool slot_pending, marker_failure;
+static int reject_check,cold_checks;
+bool shu1_control_maintenance_still_safe(void) {return ++cold_checks!=reject_check;}
 static int shu1_ota_slot_pending(const esp_partition_t *p,bool pending) {if(marker_failure)return -1;slot_pending=pending;return 0;}
 static bool shu1_ota_slot_boot_allowed(const esp_partition_t *p) {return !slot_pending;}
 static char header[80];
@@ -39,7 +41,8 @@ static int httpd_resp_set_status(httpd_req_t *r,const char *s) {return 0;}
 static int httpd_resp_sendstr(httpd_req_t *r,const char *s) {reply=s;return 0;}
 static maintenance_scope_t maintenance_acquire(void) {return (maintenance_scope_t){true,false};}
 static void maintenance_release(maintenance_scope_t *s) {releases++;kept=s->keep;}
-shu1_settings_t shu1_state_get_settings(void) {shu1_settings_t s={0};s.ota_enabled=true;return s;}
+static bool enabled=true;
+shu1_settings_t shu1_state_get_settings(void) {shu1_settings_t s={0};s.ota_enabled=enabled;return s;}
 static const esp_partition_t *esp_ota_get_next_update_partition(void *p) {return &slot;}
 static int esp_ota_begin(const esp_partition_t *p,int size,esp_ota_handle_t *h) {begins++;*h=1;return 0;}
 static int esp_ota_abort(esp_ota_handle_t h) {aborts++;return 0;}
@@ -69,6 +72,8 @@ int main(void) {
  uint8_t out[32];
  assert(!shu1_ota_parse_sha256(NULL,out));
  httpd_req_t req={1024};
+ reset();enabled=false;ota_update_post_handler(&req);
+ assert(strstr(reply,"ota_disabled") && !begins && !boots && !slot_pending);enabled=true;
  reset();header[0]=0;ota_update_post_handler(&req);assert(!begins&&!boots);
  reset();header[63]=0;ota_update_post_handler(&req);assert(!begins&&!boots);
  reset();header[64]='a';header[65]=0;ota_update_post_handler(&req);assert(!begins&&!boots);
@@ -84,6 +89,11 @@ int main(void) {
  reset();hash_failure=true;ota_update_post_handler(&req);assert(aborts==1&&!boots&&!restarts);
  reset();bad_image=true;ota_update_post_handler(&req);assert(ends==1&&!boots&&!restarts&&slot_pending);
  reset();marker_failure=true;ota_update_post_handler(&req);assert(!begins&&!boots);
+ reset();cold_checks=0;reject_check=1;ota_update_post_handler(&req);
+ assert(aborts==1&&!boots&&!restarts&&slot_pending);
+ reset();cold_checks=0;reject_check=2;ota_update_post_handler(&req);
+ assert(!boots&&!restarts&&slot_pending);
+ reject_check=0;
  reset();ota_update_post_handler(&req);assert(ends==1&&boots==1&&restarts==1&&kept&&!aborts);
  assert(!slot_pending);
  reset();memset(header,'A',64);ota_update_post_handler(&req);assert(boots==1&&restarts==1);

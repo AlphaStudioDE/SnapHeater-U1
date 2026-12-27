@@ -1,3 +1,5 @@
+> **Archive.** This note describes an earlier revision. For 1.0.2 use the [current documentation](README.md), [control contract](APP_CONTROL_CONTRACT.md) and [installation guide](INSTALL_1.0.2.md).
+
 # Material/Profile Mismatch Warning
 
 SnapHeater U1 can compare the user-selected chamber profile with the material reported by Snapmaker U1/Moonraker for the active tool.

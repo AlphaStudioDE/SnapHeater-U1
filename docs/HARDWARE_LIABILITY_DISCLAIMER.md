@@ -1,6 +1,6 @@
 # Hardware liability disclaimer
 
-> **0.9.9 is an experimental testing prerelease, not stable.** Testers use it at
+> **1.0.2 is a local candidate pending hardware qualification.** Testers use it at
 > their own risk and must continuously supervise the device, stop abnormal
 > operation and report problems until a stable, qualified release is explicitly
 > announced. Authors and contributors disclaim liability for damage to the

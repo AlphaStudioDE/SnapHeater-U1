@@ -4,9 +4,9 @@ SnapHeater U1 controls heater-related logic and must be treated as safety-releva
 
 ## Default safety position
 
-- Physical heater output is disabled by default.
-- Heater control requires compile-time enablement and runtime safety validation.
-- Output Safety Latch must confirm board setup before live heater control.
+- The 1.0.2 build includes the heater, fan and panel. Boot requests OFF.
+- Runtime interlocks and the safety latch control permission to heat.
+- Read [hardware qualification limits](docs/SAFETY_STATUS.md) before evaluating a build.
 - Unknown GPIOs must remain disabled until verified on real hardware.
 
 ## Moonraker cooperation model

@@ -7,4 +7,4 @@ project(SnapHeater_U1)
 
 # Applies to the parser implementation, including calls from managed components.
 target_compile_definitions(__idf_json PRIVATE CJSON_NESTING_LIMIT=16)
-target_compile_options(__idf_main PRIVATE -Wall -Wextra -Werror)
+target_compile_options(__idf_main PRIVATE -Wall -Wextra -Werror -fstack-usage)

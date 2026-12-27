@@ -16,7 +16,7 @@
 #include "ota_integrity.h"
 #include "ota_storage.h"
 #include "json_guard.h"
-#include "job_commands.h"
+#include "transport_policy.h"
 #include "event_log.h"
 #include "heater.h"
 #include "safety_latch.h"
@@ -32,6 +32,7 @@
 #include "wifi_sta.h"
 #include "moonraker_client.h"
 #include "esp_ota_ops.h"
+#include "esp_app_desc.h"
 #include "esp_partition.h"
 #include "esp_system.h"
 #include "nvs.h"
@@ -40,6 +41,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include "lwip/sockets.h"
@@ -118,6 +120,20 @@ static bool auth_ok(httpd_req_t *req) {
 }
 
 static bool reject_unauthorized(httpd_req_t *req) {
+    // A pinned client binds every mutation to the selected physical controller.
+    // Reject a changed endpoint before parsing settings, pairing or accepting OTA.
+    const char *header = "X-SnapHeater-Device";
+    size_t n = httpd_req_get_hdr_value_len(req,header);
+    if (n) {
+        char actual[13], expected[13];
+        shu1_device_id(actual,sizeof(actual));
+        if (n!=12 || httpd_req_get_hdr_value_str(req,header,expected,sizeof(expected))!=ESP_OK ||
+            strcasecmp(expected,actual)) {
+            httpd_resp_set_status(req,"409 Conflict");
+            httpd_resp_sendstr(req,"{\"ok\":false,\"error\":\"device_mismatch\"}");
+            return true;
+        }
+    }
     if (auth_ok(req)) return false;
     add_common_headers(req);
     httpd_resp_set_status(req, "403 Forbidden");
@@ -218,7 +234,14 @@ static void add_ota_info(cJSON *parent) {
 
 static cJSON *state_to_json(void) {
     shu1_state_t st;
-    shu1_state_get(&st);
+    shu1_control_snapshot_t ctl;
+    bool ota_ready;
+    {
+        SHU1_CONTROL_GUARD(snapshot_guard);
+        ota_ready = shu1_control_maintenance_ready();
+        shu1_state_get(&st);
+        shu1_control_snapshot(&ctl);
+    }
     cJSON *root = cJSON_CreateObject();
     if (root) shu1_wifi_status_json(root);
     cJSON_AddStringToObject(root,"fault_clear_block_reason",shu1_safety_latch_clear_block_reason(&st.settings,&st.runtime));
@@ -237,8 +260,6 @@ static cJSON *state_to_json(void) {
     cJSON_AddBoolToObject(root, "heater_output_build_enabled", CONFIG_SHU1_ENABLE_HEATER_OUTPUT);
     cJSON_AddBoolToObject(root, "gpio_probe_build_enabled", CONFIG_SHU1_ENABLE_GPIO_PROBE);
     cJSON_AddNumberToObject(root, "event_count", shu1_event_log_count());
-    shu1_control_snapshot_t ctl;
-    shu1_control_snapshot(&ctl);
     cJSON *control = cJSON_AddObjectToObject(root, "control");
     cJSON_AddStringToObject(control, "owner", shu1_control_source_str(ctl.owner));
     cJSON_AddNumberToObject(control, "state_revision", ctl.revision);
@@ -246,6 +267,7 @@ static cJSON *state_to_json(void) {
     cJSON_AddNumberToObject(control, "lease_remaining_ms", ctl.lease_remaining_ms);
     cJSON_AddBoolToObject(control, "takeover_available", ctl.owner != SHU1_CONTROL_NONE);
     add_ota_info(root);
+    cJSON_AddBoolToObject(root, "ota_ready", ota_ready);
 
     add_pin_map(root, "hardware_pins", false);
     add_pin_map(root, "inferred_pins", true);
@@ -435,6 +457,7 @@ static cJSON *state_to_json(void) {
     cJSON_AddNumberToObject(runtime, "sensor_freeze_warning_ms", (double)st.runtime.sensor_freeze_warning_ms);
     cJSON_AddNumberToObject(runtime, "sensor_freeze_remaining_s", st.runtime.sensor_freeze_remaining_s);
     cJSON_AddNumberToObject(runtime, "sensor_freeze_mask", st.runtime.sensor_freeze_mask);
+    cJSON_AddNumberToObject(runtime, "pla_warning_repeats", st.runtime.pla_warning_repeats);
     cJSON_AddNumberToObject(runtime, "sensor_identity_candidate", st.runtime.sensor_identity_candidate);
     cJSON_AddNumberToObject(runtime, "last_sensor_ms", (double)st.runtime.last_sensor_ms);
     cJSON_AddBoolToObject(runtime, "rise_detect_active", st.runtime.rise_detector.active);
@@ -475,8 +498,6 @@ static cJSON *state_to_json(void) {
     cJSON_AddNumberToObject(runtime, "notification_level", st.runtime.notification_level);
     cJSON_AddStringToObject(runtime, "notification_code", st.runtime.notification_code);
     cJSON_AddStringToObject(runtime, "notification_message", st.runtime.notification_message);
-    cJSON_AddNumberToObject(runtime, "history_count", st.runtime.history_count);
-    cJSON_AddNumberToObject(runtime, "history_head", st.runtime.history_head);
     cJSON_AddBoolToObject(runtime, "output_safety_latch_ready", st.runtime.output_safety_latch_ready);
     cJSON_AddBoolToObject(runtime, "persistent_fault_latched", shu1_safety_latch_is_set());
     cJSON_AddStringToObject(runtime, "persistent_fault",
@@ -499,7 +520,7 @@ static cJSON *state_to_json(void) {
     shu1_device_id(device_id, sizeof(device_id));
     cJSON_AddStringToObject(root, "device_id", device_id);
     cJSON_AddBoolToObject(printer, "data_ready", !shu1_device_config_restart_required() && st.printer.moonraker_connected &&
-        st.printer.klippy_ready && st.printer.subscribed && st.printer.last_update_ms > 0 &&
+        st.printer.klippy_ready && st.printer.subscribed && !strcmp(st.printer.webhooks_state,"ready") && st.printer.last_update_ms > 0 &&
         now_ms >= st.printer.last_update_ms && now_ms - st.printer.last_update_ms <= SHU1_PRINTER_STALE_MS);
     cJSON_AddStringToObject(printer, "webhooks_state", st.printer.webhooks_state);
     cJSON_AddBoolToObject(printer, "klippy_ready", st.printer.klippy_ready);
@@ -546,46 +567,6 @@ static bool json_bool(cJSON *root, const char *name, bool current) {
     return current;
 }
 
-static bool has_energy_control_field(cJSON *root) {
-    static const char *const fields[] = {
-        "work_on", "work_mode", "set_temp", "safe_stop", "emergency_stop", "pause_job",
-        "isrunning", "preheat_running", "dryout_running", "health_test_running",
-        "scheduled_preheat_enabled", "keep_warm_active", "pickup_active",
-        "tempering_enabled", "clear_heater_fault"
-    };
-    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i)
-        if (cJSON_GetObjectItemCaseSensitive(root, fields[i])) return true;
-    return false;
-}
-
-static bool has_session_mutation(cJSON *root) {
-    for (cJSON *item = root ? root->child : NULL; item; item = item->next) {
-        const char *name = item->string;
-        if (!name) continue;
-        if (strcmp(name, "lease_id") != 0 &&
-            strcmp(name, "expected_revision") != 0 &&
-            strcmp(name, "takeover") != 0) return true;
-    }
-    return false;
-}
-
-static uint32_t requested_revision(cJSON *root) {
-    cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "expected_revision");
-    return cJSON_IsNumber(item) && item->valuedouble >= 0.0 &&
-           item->valuedouble < (double)UINT32_MAX &&
-           item->valuedouble == (double)(uint32_t)item->valuedouble
-        ? (uint32_t)item->valuedouble : SHU1_CONTROL_REVISION_ANY;
-}
-
-static bool has_valid_revision(cJSON *root) {
-    return requested_revision(root) != SHU1_CONTROL_REVISION_ANY;
-}
-
-static const char *requested_lease(cJSON *root) {
-    cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "lease_id");
-    return cJSON_IsString(item) ? item->valuestring : NULL;
-}
-
 static esp_err_t send_control_rejection(httpd_req_t *req, shu1_control_result_t result) {
     httpd_resp_set_status(req, result == SHU1_CONTROL_STALE ? "409 Conflict" : "423 Locked");
     const char *error = result == SHU1_CONTROL_STALE ? "stale_revision" :
@@ -594,42 +575,6 @@ static esp_err_t send_control_rejection(httpd_req_t *req, shu1_control_result_t 
     char body[128];
     snprintf(body, sizeof(body), "{\"ok\":false,\"error\":\"%s\"}", error);
     return httpd_resp_sendstr(req, body);
-}
-
-static void apply_safe_stop(shu1_settings_t *st) {
-    st->user_paused = false;
-    st->user_pause_started_ms = 0;
-    st->work_on = false;
-    st->drying_running = false;
-    st->drying_end_ms = 0;
-    st->preheat_running = false;
-    st->preheat_phase = SHU1_PREHEAT_IDLE;
-    st->preheat_hold_start_ms = 0;
-    st->preheat_end_ms = 0;
-    st->preheat_complete_pending = false;
-    st->dryout_running = false;
-    st->dryout_end_ms = 0;
-    st->dryout_complete_pending = false;
-    st->health_test_running = false;
-    st->health_test_phase = SHU1_HEALTH_IDLE;
-    st->health_test_result = SHU1_HEALTH_RESULT_ABORTED;
-    st->health_test_complete_pending = false;
-    st->tempering_enabled = false;
-    st->tempering_phase = SHU1_TEMPERING_IDLE;
-    st->tempering_start_ms = 0;
-    st->tempering_end_ms = 0;
-    st->tempering_current_target_c = 0;
-    st->tempering_complete_pending = false;
-    st->scheduled_preheat_enabled = false;
-    st->scheduled_preheat_start_ms = 0;
-    st->scheduled_preheat_started_pending = false;
-    st->keep_warm_active = false;
-    st->keep_warm_end_ms = 0;
-    st->pickup_active = false;
-    st->pickup_pending = false;
-    st->session_started_ms = 0;
-    st->output_safety_latch_armed = false;
-    st->work_mode = SHU1_MODE_AUTO;
 }
 
 static esp_err_t read_json_body(httpd_req_t *req, cJSON **out) {
@@ -699,6 +644,7 @@ static esp_err_t settings_post_handler(httpd_req_t *req) {
     SHU1_CONTROL_GUARD(policy_guard);
     cJSON *factory_reset = cJSON_GetObjectItem(root, "factory_reset");
     if (shu1_stop_requested(root)) {
+        shu1_heater_cut_power();
         shu1_settings_t stopped=shu1_state_get_settings();
         if(cJSON_IsTrue(cJSON_GetObjectItem(root,"emergency_stop")))
             shu1_safety_latch_trip_volatile(SHU1_HEATER_PANIC_OFF);
@@ -833,6 +779,7 @@ static esp_err_t settings_post_handler(httpd_req_t *req) {
             return send_control_rejection(req, SHU1_CONTROL_STALE);
         }
         shu1_control_release_any();
+        shu1_heater_cut_power();
         apply_safe_stop(&st);
         shu1_state_update_settings_command(&st);
         shu1_safety_latch_request_clear();
@@ -855,6 +802,7 @@ static esp_err_t settings_post_handler(httpd_req_t *req) {
         cJSON_IsTrue(cJSON_GetObjectItem(root, "disarm_output_safety_latch")) ||
         cJSON_IsFalse(cJSON_GetObjectItem(root, "work_on")) || emergency_stop) {
         shu1_control_release_any();
+        shu1_heater_cut_power();
         apply_safe_stop(&st);
         shu1_state_update_settings_command(&st);
         shu1_safety_wake();
@@ -1150,39 +1098,20 @@ static esp_err_t settings_post_handler(httpd_req_t *req) {
         httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"fault_latched\"}");
         return ESP_OK;
     }
-    const bool energy_command = has_energy_control_field(root);
-    const bool session_mutation = has_session_mutation(root);
-    shu1_control_snapshot_t ctl;
-    shu1_control_snapshot(&ctl);
-    if (energy_command && !st.work_on && !st.scheduled_preheat_enabled) {
-        // OFF is accepted from every channel and invalidates the old owner.
-        shu1_control_release_any();
-    } else if (session_mutation && (st.work_on || st.scheduled_preheat_enabled || ctl.owner != SHU1_CONTROL_NONE)) {
-        if (!has_valid_revision(root)) {
-            shu1_control_guard_end(&policy_guard);
-            cJSON_Delete(root);
-            return send_control_rejection(req, SHU1_CONTROL_STALE);
-        }
-        const bool takeover = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "takeover"));
-        shu1_control_result_t result;
-        if (!was_work_on || ctl.owner == SHU1_CONTROL_NONE) {
-            result = shu1_control_claim(SHU1_CONTROL_REST, takeover || !was_work_on,
-                                        requested_revision(root), issued_lease);
-        } else if (ctl.owner == SHU1_CONTROL_REST) {
-            result = shu1_control_authorize(SHU1_CONTROL_REST, requested_lease(root),
-                                            requested_revision(root));
-        } else if (takeover) {
-            // OFF may be written by any task; only the control task can add energy.
-            result = shu1_control_claim(SHU1_CONTROL_REST, true,
-                                        requested_revision(root), issued_lease);
-        } else {
-            result = SHU1_CONTROL_BUSY;
-        }
-        if (result != SHU1_CONTROL_OK) {
-            shu1_control_guard_end(&policy_guard);
-            cJSON_Delete(root);
-            return send_control_rejection(req, result);
-        }
+    if (!shu1_job_consistent(&st, root)) {
+        shu1_control_guard_end(&policy_guard);
+        cJSON_Delete(root);
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_sendstr(req, "{\"error\":\"inconsistent_drying_target\"}");
+        return ESP_OK;
+    }
+    const bool preferences = shu1_preference_only(root);
+    const shu1_control_result_t result = shu1_admit_command(root, SHU1_CONTROL_REST,
+        &st, was_work_on, preferences, issued_lease, NULL);
+    if (result != SHU1_CONTROL_OK) {
+        shu1_control_guard_end(&policy_guard);
+        cJSON_Delete(root);
+        return send_control_rejection(req, result);
     }
     // Calibration is idle-only and all ownership/revision checks have passed.
     esp_err_t calibration_error = ESP_OK;
@@ -1226,7 +1155,8 @@ static esp_err_t settings_post_handler(httpd_req_t *req) {
         cJSON_Delete(root);
         httpd_resp_set_status(req, "500 Internal Server Error"); httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"persist_failed_heater_inhibited\"}"); return ESP_OK;
     }
-    shu1_state_update_settings_command(&st);
+    if (preferences) shu1_state_update_settings(&st);
+    else shu1_state_update_settings_command(&st);
     shu1_safety_wake();
     shu1_control_guard_end(&policy_guard);
 
@@ -1362,6 +1292,11 @@ static esp_err_t ota_update_post_handler(httpd_req_t *req) {
     // drains unread request bytes after an early rejection, outside our deadline.
     add_common_headers(req);
     if (reject_unauthorized(req)) return ESP_FAIL;
+    if (!shu1_state_get_settings().ota_enabled) {
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"ota_disabled\"}");
+        return ESP_FAIL;
+    }
     char expected_hex[65];
     uint8_t expected_digest[32];
     if (httpd_req_get_hdr_value_len(req, SHU1_OTA_SHA256_HEADER) != 64 ||
@@ -1433,7 +1368,7 @@ static esp_err_t ota_update_post_handler(httpd_req_t *req) {
         int wanted = remaining < SHU1_OTA_BUFFER_SIZE ? remaining : SHU1_OTA_BUFFER_SIZE;
         int got = httpd_req_recv(req, (char *)buffer, wanted);
         if (got == HTTPD_SOCK_ERR_TIMEOUT) continue;
-        if (got <= 0 || esp_ota_write(update, buffer, (size_t)got) != ESP_OK ||
+        if (got <= 0 || !shu1_control_maintenance_still_safe() || esp_ota_write(update, buffer, (size_t)got) != ESP_OK ||
             mbedtls_sha256_update(&sha, buffer, (size_t)got) != 0) {
             write_ok = false;
             break;
@@ -1486,6 +1421,12 @@ static esp_err_t ota_update_post_handler(httpd_req_t *req) {
         (void)shu1_ota_slot_pending(partition,true);
         httpd_resp_set_status(req,"500 Internal Server Error");
         httpd_resp_sendstr(req,"{\"ok\":false,\"error\":\"ota_marker_failed\"}");
+        return ESP_FAIL;
+    }
+    if (!shu1_control_maintenance_still_safe()) {
+        (void)shu1_ota_slot_pending(partition,true);
+        httpd_resp_set_status(req,"409 Conflict");
+        httpd_resp_sendstr(req,"{\"ok\":false,\"error\":\"cold_gate_lost\"}");
         return ESP_FAIL;
     }
     err = esp_ota_set_boot_partition(partition);
@@ -1542,6 +1483,10 @@ static esp_err_t boot_inactive_post_handler(httpd_req_t *req) {
         httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"untrusted_inactive_image\"}");
         return ESP_OK;
     }
+    if (!shu1_control_maintenance_still_safe()) {
+        httpd_resp_set_status(req,"409 Conflict");
+        return httpd_resp_sendstr(req,"{\"error\":\"cold_gate_lost\"}");
+    }
     if (esp_ota_set_boot_partition(partition) != ESP_OK) {
         httpd_resp_set_status(req, "500 Internal Server Error");
         httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"set_boot_partition_failed\"}");
@@ -1573,8 +1518,20 @@ static esp_err_t events_get_handler(httpd_req_t *req) {
 
 static esp_err_t health_get_handler(httpd_req_t *req) {
     add_common_headers(req);
-    char payload[128];
-    snprintf(payload, sizeof(payload), "{\"ok\":true,\"name\":\"SnapHeater U1\",\"version\":\"%s\"}", SHU1_FW_VERSION);
+    char payload[448], id[13], elf[65];
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_partition_t *inactive = esp_ota_get_next_update_partition(NULL);
+    const esp_app_desc_t *app = esp_app_get_description();
+    for (unsigned i=0;i<32;++i) snprintf(elf+2*i,3,"%02x",app->app_elf_sha256[i]);
+    shu1_device_id(id,sizeof(id));
+    const bool verified = shu1_safety_boot_verified();
+    const bool healthy = shu1_safety_healthy();
+    snprintf(payload,sizeof(payload),"{\"ok\":%s,\"name\":\"SnapHeater U1\",\"version\":\"%s\","
+        "\"device_id\":\"%s\",\"boot\":\"%s\",\"slot\":\"%s\",\"inactive\":\"%s\","
+        "\"image_id\":\"%s\",\"self_test\":%s,\"control_healthy\":%s}",
+        verified && healthy ? "true":"false",SHU1_FW_VERSION,id,shu1_event_boot_id(),
+        running?running->label:"",inactive?inactive->label:"",elf,
+        verified?"true":"false",healthy?"true":"false");
     httpd_resp_sendstr(req, payload);
     return ESP_OK;
 }

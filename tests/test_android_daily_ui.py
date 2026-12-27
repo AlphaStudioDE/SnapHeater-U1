@@ -1,6 +1,7 @@
 """Source-level UI contract checks; not a substitute for on-device UI testing."""
 from pathlib import Path
 import unittest
+import re
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,6 +10,23 @@ UI = APP / "java/com/alphastudio/snapheateru1/ui"
 
 
 class DailyUiTests(unittest.TestCase):
+    def test_complete_locales_match_including_format_arguments(self):
+        def contracts(directory):
+            result = {}
+            for file in sorted(directory.glob("*.xml")):
+                for element in ET.parse(file).findall("string"):
+                    key = element.attrib["name"]
+                    self.assertNotIn(key, result, file.name)
+                    text = "".join(element.itertext())
+                    result[key] = sorted(re.findall(r"%(?:\d+\$)?[\d.]*[sdf]", text.replace("%%","")))
+                    self.assertNotRegex(text, r"\bFluid\b")
+            self.assertTrue(result)
+            return result
+        reference = contracts(APP / "res/values")
+        for locale in ("values-pl", "values-de"):
+            with self.subTest(locale=locale):
+                self.assertEqual(contracts(APP / "res" / locale), reference)
+
     def test_wifi_setup_precedes_printer_and_never_waits_forever(self):
         app = (UI / "SnapHeaterApp.kt").read_text(encoding="utf-8")
         self.assertLess(app.index("            WifiSetupScreen("), app.index("        PrinterSetupScreen("))
@@ -145,7 +163,7 @@ class DailyUiTests(unittest.TestCase):
         for code in ('"en"', '"pl"', '"de"'):
             self.assertIn(code, language)
         app = (UI / "SnapHeaterApp.kt").read_text(encoding="utf-8")
-        self.assertIn("remember(deviceContext, connectedBaseUrl)", app)
+        self.assertIn("remember(deviceContext, connectedBaseUrl, pinnedDevice)", app)
 
     def test_visual_preview_is_separate_from_device_transport(self):
         app = (UI / "SnapHeaterApp.kt").read_text(encoding="utf-8")

@@ -6,6 +6,8 @@
 
 package com.alphastudio.snapheateru1.ui
 
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.alphastudio.snapheateru1.ui.components.ActionLabel
@@ -91,8 +93,8 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
     val deviceContext = context.applicationContext
     val credentials = remember(deviceContext) { com.alphastudio.snapheateru1.data.RestCredentials(deviceContext) }
     var restToken by remember { mutableStateOf("") }
-    fun restRepository(address: String): FirmwareSnapHeaterRepository =
-        FirmwareSnapHeaterRepository(SnapHeaterApiClient(address, credentials.get(normalizeBaseUrl(address))))
+    fun restRepository(address: String, expected: String): FirmwareSnapHeaterRepository =
+        FirmwareSnapHeaterRepository(SnapHeaterApiClient(address, credentials.get(normalizeBaseUrl(address)), expected))
     val preferences = remember(context) {
         context.getSharedPreferences("snapheater_u1", Context.MODE_PRIVATE)
     }
@@ -104,9 +106,10 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
     }
     var connectedBaseUrl by rememberSaveable { mutableStateOf("") }
     var connectionStatus by rememberSaveable { mutableStateOf(context.getString(R.string.status_ready)) }
-    var isConnecting by rememberSaveable { mutableStateOf(false) }
-    var isScanning by rememberSaveable { mutableStateOf(false) }
+    var isConnecting by remember { mutableStateOf(false) }
+    var isScanning by remember { mutableStateOf(false) }
     var advancedSettings by rememberSaveable { mutableStateOf(false) }
+    var updateAwaitingReply by rememberSaveable { mutableStateOf(false) }
     var commandPending by remember { mutableStateOf(false) }
     var stopPending by remember { mutableStateOf(false) }
     val responseFence = remember { com.alphastudio.snapheateru1.data.ResponseFence() }
@@ -128,12 +131,14 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
     val appSession = AppSession.entries.firstOrNull { it.name == appSessionName } ?: AppSession.Connect
     val selectedTab = AppTab.valueOf(selectedTabName)
     val modeLabel = stringResource(snapshot.mode.labelRes())
-    val heatingAllowed = connectionHealthy && !commandPending && !stopPending && !snapshot.wifi.busy && snapshot.heaterOutputBuildEnabled
+    val heatingAllowed = !updateAwaitingReply && !snapshot.faultLatched && !snapshot.faultInhibited && connectionHealthy && !commandPending && !stopPending && !snapshot.wifi.busy && snapshot.heaterOutputBuildEnabled
     val safetyWarning = when {
         !connectionHealthy -> stringResource(R.string.daily_connection_warning)
         stopPending -> stringResource(R.string.heating_stopping)
         commandPending -> stringResource(R.string.common_pending)
         snapshot.wifi.busy -> stringResource(R.string.wifi_connecting)
+        snapshot.faultInhibited -> stringResource(R.string.fault_clear_inhibited)
+        snapshot.faultLatched -> stringResource(R.string.fault_clear_title)
         !snapshot.heaterOutputBuildEnabled -> stringResource(R.string.modes_block_build)
         else -> stringResource(R.string.modes_available)
     }
@@ -167,17 +172,19 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
     )
     var settingsDraft by remember(advancedSettings, connectedBaseUrl) { mutableStateOf(snapshot) }
     val bleScanner = remember(deviceContext) { SnapHeaterBleScanner(deviceContext) }
-    val firmwareRepository = remember(deviceContext, connectedBaseUrl) {
+    val pinnedDevice = preferences.getString("device_id_$connectedBaseUrl", null).orEmpty()
+    val firmwareRepository = remember(deviceContext, connectedBaseUrl, pinnedDevice) {
         when {
+            pinnedDevice.isBlank() -> null
             connectedBaseUrl.startsWith("ble://", ignoreCase = true) ->
-                BleSnapHeaterRepository(deviceContext, connectedBaseUrl.removePrefix("ble://"))
+                BleSnapHeaterRepository(deviceContext, connectedBaseUrl.removePrefix("ble://"), pinnedDevice)
             connectedBaseUrl.isNotBlank() ->
-                restRepository(connectedBaseUrl)
+                restRepository(connectedBaseUrl,pinnedDevice)
             else -> null
         }
     }
 
-    var savedNamesRevision by remember { mutableStateOf(0) }
+    var savedNamesRevision by remember { mutableIntStateOf(0) }
     fun deviceNameKey(address: String): String =
         "device_name_" + preferences.getString("device_id_$address", address)
     val savedDeviceNames = remember(savedDevices, savedNamesRevision) {
@@ -215,7 +222,11 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
         printerSetupStatus = ""
     }
 
-    fun connectSavedDevice(address: String, expectedId: String?=null) {
+    fun connectSavedDevice(address: String, expectedId: String) {
+        if (expectedId.isBlank()) {
+            connectionStatus = context.getString(R.string.pair_again)
+            return
+        }
         if (isConnecting || isScanning) return
         val ticket = responseFence.invalidate()
         commandPending = false
@@ -228,12 +239,12 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
             runCatching {
                 withContext(Dispatchers.IO) {
                     if (address.startsWith("ble://"))
-                        BleSnapHeaterRepository(deviceContext, address.removePrefix("ble://")).snapshot()
-                    else restRepository(address).checkHealth()
+                        BleSnapHeaterRepository(deviceContext, address.removePrefix("ble://"), expectedId).snapshot()
+                    else restRepository(address, expectedId).checkHealth()
                 }
             }.onSuccess { latest ->
                 if (!responseFence.accepts(ticket)) return@onSuccess
-                if(expectedId!=null && !latest.deviceId.equals(expectedId,true)) {
+                if(!latest.deviceId.equals(expectedId,true)) {
                     connectionStatus=context.getString(R.string.status_connection_failed,"Device identity mismatch")
                     isConnecting=false
                     return@onSuccess
@@ -253,8 +264,8 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
         }
     }
 
-    LaunchedEffect(notificationDevice,commandPending,stopPending,isConnecting,isScanning) {
-        if(commandPending || stopPending || isConnecting || isScanning) return@LaunchedEffect
+    LaunchedEffect(notificationDevice,commandPending,updateAwaitingReply,stopPending,isConnecting,isScanning) {
+        if(commandPending || updateAwaitingReply || stopPending || isConnecting || isScanning) return@LaunchedEffect
         if(notificationDevice.isNotBlank()) {
             selectedTabName=AppTab.History.name
             if(appSession!=AppSession.Connected || !snapshot.deviceId.equals(notificationDevice,true)) {
@@ -273,11 +284,35 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
             } }.onFailure { eventsError=true }
         }
     }
+    var unconfirmedStop by rememberSaveable { mutableStateOf(false) }
+    var stopAwaitingReply by rememberSaveable { mutableStateOf(false) }
+    var interruptedUpdate by rememberSaveable { mutableStateOf(false) }
+    // Activity recreation must never replay an operation or imply success.
+    LaunchedEffect(Unit) {
+        if (stopAwaitingReply && !stopPending) {
+            stopAwaitingReply = false
+            unconfirmedStop = true
+        }
+        if (updateAwaitingReply && !commandPending) {
+            updateAwaitingReply = false
+            interruptedUpdate = true
+        }
+    }
+    if (interruptedUpdate) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { interruptedUpdate=false },
+        text = { Text(stringResource(R.string.ota_interrupted)) },
+        confirmButton = { TextButton(onClick={interruptedUpdate=false}) { Text(stringResource(android.R.string.ok)) } }
+    )
+    if (unconfirmedStop) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { unconfirmedStop=false },
+        text = { Text(stringResource(R.string.freeze_event_stop_failed)) },
+        confirmButton = { TextButton(onClick={unconfirmedStop=false}) { Text(stringResource(android.R.string.ok)) } }
+    )
     fun requestSafeStop(freezeAction: Boolean=false) {
         if (stopPending) return
         val ticket = responseFence.invalidate()
         commandPending = false
-        val actionDevice=snapshot.deviceId
+        val actionDevice=pinnedDevice
         val pendingStop = snapshot.copy(
             mode = AppMode.SafeStop,
             lastConfirmedSettings = context.getString(R.string.common_pending),
@@ -287,24 +322,35 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
         if (repository != null) {
             if(freezeAction) freezeStopError=""
             if(freezeAction) recordFreezeAction(actionDevice,"phone_freeze_stop_requested")
+            stopAwaitingReply = true
             stopPending = true
             scope.launch {
                 runCatching {
-                    withContext(Dispatchers.IO) { repository.applySettings(pendingStop) }
+                    withContext(Dispatchers.IO) {
+                        repository.applySettings(pendingStop).also {
+                            check(it.stopConfirmed && it.mode == AppMode.SafeStop && actionDevice.isNotBlank() &&
+                                it.deviceId.equals(actionDevice,true)) { context.getString(R.string.freeze_event_stop_failed) }
+                        }
+                    }
                 }.onSuccess { latest ->
                     if (!responseFence.accepts(ticket)) return@onSuccess
-                    if(freezeAction) recordFreezeAction(actionDevice,if(latest.mode==AppMode.SafeStop) "phone_freeze_stop_confirmed" else "phone_freeze_stop_failed")
+                    if(freezeAction) recordFreezeAction(actionDevice,"phone_freeze_stop_confirmed")
                     snapshot = latest.copy(lastConfirmedSettings = context.getString(R.string.mode_safe_stop))
                     connectionStatus = context.getString(R.string.status_settings_confirmed)
                 }.onFailure { error ->
                     if (!responseFence.accepts(ticket)) return@onFailure
+                    connectionHealthy = false
+                    unconfirmedStop = true
                     if(freezeAction) recordFreezeAction(actionDevice,"phone_freeze_stop_failed")
                     if(freezeAction) freezeStopError=context.getString(R.string.freeze_event_stop_failed)
                     connectionStatus = context.getString(R.string.status_settings_failed, error.shortMessage())
                 }
-                if (responseFence.accepts(ticket)) stopPending = false
+                if (responseFence.accepts(ticket)) {
+                    stopAwaitingReply = false
+                    stopPending = false
+                }
             }
-        }
+        } else unconfirmedStop = true
     }
 
     fun hasBlePermissions(): Boolean {
@@ -381,8 +427,8 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
     }
     val alertDevice = snapshot.deviceId.ifBlank { connectedBaseUrl }
     val alertMessage = stringResource(R.string.vdoor_message, savedDeviceNames[connectedBaseUrl] ?: "SH_${snapshot.deviceId.takeLast(4)}", snapshot.virtualDoorDropC)
-    var postedAlert by remember(connectedBaseUrl) { mutableStateOf(0L) }
-    var hiddenAlert by remember(connectedBaseUrl) { mutableStateOf(0L) }
+    var postedAlert by remember(connectedBaseUrl) { mutableLongStateOf(0L) }
+    var hiddenAlert by remember(connectedBaseUrl) { mutableLongStateOf(0L) }
     LaunchedEffect(alertDevice, alertId, snapshot.virtualDoorPending) {
         if (appSession == AppSession.Connected && snapshot.virtualDoorPending && alertId > 0 && postedAlert != alertId) {
             postVirtualDoorNotification(context, alertDevice, alertMessage)
@@ -433,7 +479,11 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
             }
             if (connectionHealthy && !commandPending && !stopPending) {
                 val measurement=snapshot
-                try {
+                if (!measurement.tempHistoryEnabled) {
+                    historyCatchingUp=false
+                    historyError=false
+                    reconnecting=true
+                } else try {
                     historyCatchingUp=withContext(Dispatchers.IO) { historySync.step(connectedBaseUrl,measurement.deviceId,reconnecting) }
                     reconnecting=false
                     historyError=false
@@ -471,7 +521,7 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
                     edit.apply()
                     savedNamesRevision++
                 },
-                onSavedDevice = { connectSavedDevice(it) },
+                onSavedDevice = { connectSavedDevice(it,preferences.getString("device_id_$it",null).orEmpty()) },
                 onPreview = if (com.alphastudio.snapheateru1.BuildConfig.ENABLE_VISUAL_PREVIEW)
                     ({ visualPreview = true }) else null,
                 deviceAddress = deviceAddress,
@@ -497,7 +547,7 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
                             withContext(Dispatchers.IO) {
                                 val candidate = restToken.ifBlank { credentials.get(baseUrl) }
                                 require(candidate.length in 16..64) { context.getString(R.string.rest_token_note) }
-                                val verified = FirmwareSnapHeaterRepository(SnapHeaterApiClient(baseUrl, candidate)).checkHealth()
+                                val verified = FirmwareSnapHeaterRepository(SnapHeaterApiClient(baseUrl, candidate, if (restToken.isBlank()) preferences.getString("device_id_$baseUrl",null).orEmpty() else "")).checkHealth()
                                 credentials.save(baseUrl, candidate)
                                 verified
                             }
@@ -530,7 +580,7 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
                             }
                         }.onSuccess { latest ->
                             if (!responseFence.accepts(ticket)) return@onSuccess
-                            connectedBaseUrl = "ble://$bleAddress"
+                            connectedBaseUrl = "ble://"+bleAddress.uppercase()
                             rememberConnectedDevice("ble://$bleAddress", latest.deviceId)
                             preferences.edit().putString("ble_device_address", bleAddress).apply()
                             snapshot = latest
@@ -676,10 +726,13 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
         connectionStatus = connectionStatus,
         onSafeStop = { requestSafeStop() },
         onTab = {
-            selectedTabName = it.name
-            if (it == AppTab.Settings) advancedSettings = false
+            if (!updateAwaitingReply) {
+                selectedTabName = it.name
+                if (it == AppTab.Settings) advancedSettings = false
+            }
         },
-        onReconnect = {
+        onReconnect = reconnect@{
+            if (updateAwaitingReply || stopPending) return@reconnect
             responseFence.invalidate()
             commandPending = false
             stopPending = false
@@ -842,7 +895,11 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
                     if(monitorStatus.isNotBlank()) Text(monitorStatus)
                     com.alphastudio.snapheateru1.ui.screens.OtaCard(
                         connectedBaseUrl, snapshot, connectionHealthy, commandPending || stopPending,
-                        onBusy={ if (it) responseFence.invalidate(); commandPending=it })
+                        onBusy={ busy ->
+                            if (busy) responseFence.invalidate()
+                            updateAwaitingReply = busy
+                            commandPending = busy
+                        })
                     LanguagePicker()
                     Button(onClick = { selectedTabName = AppTab.Safety.name }) {
                         ActionLabel(Icons.Outlined.Shield, stringResource(R.string.snapheater_safety))
@@ -929,8 +986,8 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
                             runCatching {
                                 withContext(Dispatchers.IO) {
                                     repository.provisionRestToken(token)
+                                    FirmwareSnapHeaterRepository(SnapHeaterApiClient(normalizeBaseUrl(ip),token,pinnedDevice)).checkHealth()
                                     credentials.save(normalizeBaseUrl(ip), token)
-                                    restRepository(normalizeBaseUrl(ip)).checkHealth()
                                 }
                             }.onSuccess { if (responseFence.accepts(ticket)) connectionStatus = context.getString(R.string.rest_verified) }
                                 .onFailure { if (responseFence.accepts(ticket)) connectionStatus = context.getString(R.string.status_settings_failed, it.shortMessage()) }
@@ -946,7 +1003,10 @@ fun SnapHeaterApp(notificationDevice: String="", onNotificationHandled: () -> Un
                     commandPending=true
                     scope.launch {
                         runCatching { withContext(Dispatchers.IO) {
-                            SnapHeaterApiClient(address,credentials.get(normalizeBaseUrl(address))).pairFluid(token)
+                            SnapHeaterApiClient(address,credentials.get(normalizeBaseUrl(address)),pinnedDevice).apply {
+                                status()
+                                pairFluid(token)
+                            }
                         } }.onSuccess { if(responseFence.accepts(ticket)) {
                             android.widget.Toast.makeText(context,R.string.fluid_restart,android.widget.Toast.LENGTH_LONG).show()
                         } }.onFailure { if(responseFence.accepts(ticket))
@@ -974,23 +1034,31 @@ private fun SnapHeaterScaffold(
     onReconnect: () -> Unit,
     content: @Composable (AppTab) -> Unit,
 ) {
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val compact = configuration.screenWidthDp < 420 || configuration.fontScale > 1.15f
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             connectionStatus,
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
                 actions = {
-                    TextButton(onClick = onSafeStop) { ActionLabel(Icons.Outlined.PowerSettingsNew, stringResource(R.string.daily_stop)) }
+                    TextButton(onClick = onSafeStop) {
+                        if (compact) {
+                            Icon(Icons.Outlined.PowerSettingsNew, contentDescription = stringResource(R.string.daily_stop))
+                            Text("OFF")
+                        } else ActionLabel(Icons.Outlined.PowerSettingsNew, stringResource(R.string.daily_stop))
+                    }
                     IconButton(onClick = onReconnect) {
                         Icon(Icons.Outlined.PhonelinkSetup, contentDescription = stringResource(R.string.action_change_device))
                     }
@@ -1013,7 +1081,8 @@ private fun SnapHeaterScaffold(
                             selectedTab in listOf(AppTab.Safety, AppTab.Diagnostics)),
                         onClick = { onTab(tab) },
                         icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
-                        label = { Text(stringResource(tab.labelRes)) },
+                        label = { Text(stringResource(tab.labelRes), maxLines = 2,
+                            overflow = TextOverflow.Ellipsis) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,

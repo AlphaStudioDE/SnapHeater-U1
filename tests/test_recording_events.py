@@ -31,6 +31,13 @@ int main(void) {
  assert(!strstr(buffer,"SECRET"));
  assert(strstr(buffer,"AABBCCDDEEFF"));
  cJSON_Delete(page);
+ for(int i=0;i<100;i++) shu1_event_log_add("warn","low","noise");
+ page=shu1_event_notifications();
+ rows=cJSON_GetObjectItem(page,"events");
+ assert(cJSON_GetArraySize(rows)==32);
+ for(int i=0;i<4;i++)assert(cJSON_GetObjectItem(cJSON_GetArrayItem(rows,i),"seq")->valueint==38+i);
+ assert(cJSON_GetObjectItem(cJSON_GetArrayItem(rows,31),"seq")->valueint==141);
+ cJSON_Delete(page);
  return 0;
 }
 ''', json=True)

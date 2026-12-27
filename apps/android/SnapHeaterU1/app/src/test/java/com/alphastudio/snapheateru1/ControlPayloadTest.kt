@@ -12,6 +12,13 @@ class ControlPayloadTest {
         val base = HeaterSnapshot(targetC = 50, dryingTimeMin = 90, preheatHeatSoakMin = 12,
             temperingDurationMin = 30, scheduledPreheatEnabled = true,
             scheduledPreheatDelayMin = 17, scheduledPreheatTargetC = 43, scheduledPreheatHoldMin = 11)
+        for (t in listOf(30, 35, 39, 40, 55, 56)) {
+            val result = runCatching { base.copy(mode = AppMode.Drying, targetC = t).jobPayload() }
+            if (t in 40..55) {
+                assertEquals(t, result.getOrThrow().getInt("set_temp"))
+                assertEquals(t, result.getOrThrow().getInt("custom_temp"))
+            } else assertTrue(result.isFailure)
+        }
         val commands = linkedMapOf(
             "auto" to base.copy(mode = AppMode.AutoStandby).jobPayload(),
             "auto_temper" to base.copy(mode = AppMode.AutoStandbyTempering).jobPayload(),

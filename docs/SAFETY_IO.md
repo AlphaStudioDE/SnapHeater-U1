@@ -1,3 +1,5 @@
+> **Archive.** This note describes an earlier revision. For 1.0.2 use the [current documentation](README.md), [control contract](APP_CONTROL_CONTRACT.md) and [installation guide](INSTALL_1.0.2.md).
+
 # Safety-path I/O isolation — 2026-09-06
 
 This change removes identified blocking application I/O, not all possible

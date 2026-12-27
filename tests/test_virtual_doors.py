@@ -52,7 +52,7 @@ int main(void) {
         self.compile(COMMON + r'''
 static shu1_settings_t stored;
 shu1_settings_t shu1_state_get_settings(void) { return stored; }
-void shu1_state_update_settings_command(const shu1_settings_t *s) { stored=*s; }
+void shu1_state_update_settings(const shu1_settings_t *s) { stored=*s; }
 ''' + function("app_state.c", "void shu1_virtual_door_ack(") + r'''
 int main(void) {
  stored.work_on=true; stored.virtual_door_open_pending=true;

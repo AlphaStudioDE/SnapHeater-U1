@@ -24,6 +24,15 @@ fun unreadEvents(page: JSONObject, boot: String, cursor: Long): List<AdvisoryEve
 
 /** Local receipt is saved only after Android accepts the notification request. */
 object DeviceEvents {
+    internal fun containsGap(events: List<AdvisoryEvent>, cursor: Long): Boolean {
+        var last = cursor
+        for (event in events) {
+            if (event.sequence > last + 1) return true
+            last = event.sequence
+        }
+        return false
+    }
+
     suspend fun fetch(context: Context, address: String): JSONObject =
         if(address.startsWith("ble://"))
             JSONObject(SnapHeaterBleGattClient(context,address.removePrefix("ble://")).readEvents())
@@ -62,7 +71,7 @@ object DeviceEvents {
             }
             check(preferences.edit().putString(key+"_boot",boot).putLong(key+"_seq",event.sequence).commit())
         }
-        if(events.isNotEmpty() && previousBoot==boot && events.first().sequence>previous+1 && previous>0) {
+        if(containsGap(events, if (previousBoot == boot) previous else 0)) {
             manager.notify(key,6999,NotificationCompat.Builder(context,"panda_events")
                 .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(context.getString(R.string.events_title))
                 .setContentText(context.getString(R.string.events_gap)).setContentIntent(intent).setAutoCancel(true).build())
@@ -79,6 +88,9 @@ fun eventDescription(context: Context, code: String): String {
     "sensor_raw_frozen" -> R.string.freeze_event_stopped
     "sensor_freeze_ended" -> R.string.freeze_event_ended
     "sensor_sample_stale" -> R.string.freeze_event_stale
+    "auto_interrupted" -> R.string.auto_interrupted
+    "pla_protection_warning" -> R.string.pla_warning_start
+    "pla_warning_ended" -> R.string.pla_warning_end
     "heater_fault_latched" -> R.string.freeze_event_latched
     "heater_fault_cleared" -> R.string.freeze_event_cleared
     "phone_freeze_continue" -> R.string.freeze_event_continue

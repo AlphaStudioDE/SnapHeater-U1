@@ -1,7 +1,6 @@
 # SnapHeater U1 build and test plan
 
-> **0.9.9 packaged prerelease:** use [installation instructions](docs/INSTALL_0.9.9.md)
-> for release assets. The source build is not an electrical qualification.
+> **1.0.2 local candidate.** See the [installation and recovery guide](docs/INSTALL_1.0.2.md). Hardware qualification is pending.
 
 Target: original Panda Breath ESP32-C3 electronics, not AirGuard 300.
 This source update is not a hardware-qualified binary release.
@@ -24,7 +23,7 @@ Read [current safety status](docs/SAFETY_STATUS.md),
 [qualification and arming](docs/SAFETY_UNLOCK_PROCEDURE.md), and the
 [hardware checklist](docs/HARDWARE_BRINGUP_CHECKLIST.md).
 
-The hardware map follows the credited DragonBreath findings: SSR GPIO18,
+The current map uses SSR GPIO18,
 held fan gate GPIO3, ZC GPIO7, NTC GPIO0/GPIO1 and Rref strap GPIO19.
 The upstream inferred/confirmed confidence distinction is retained in
 [GPIO notes](docs/gpio_verification.md). No phase-angle or PWM fan experiment

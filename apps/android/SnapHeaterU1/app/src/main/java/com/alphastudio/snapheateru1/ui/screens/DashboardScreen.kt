@@ -76,8 +76,12 @@ fun DashboardScreen(
                 Text(if (telemetryFresh) "${snapshot.chamberC} °C" else "— °C",
                     fontSize = 64.sp, fontWeight = FontWeight.Bold)
                 if (telemetryFresh && !stopped && !stopPending) {
-                    Text(stringResource(R.string.modes_target, snapshot.targetC),
+                    if (snapshot.effectiveTargetC > 0) Text(stringResource(R.string.modes_target, snapshot.effectiveTargetC),
                         color = MaterialTheme.colorScheme.primary)
+                    if (snapshot.mode == AppMode.Tempering && snapshot.effectiveTargetC > 0) {
+                        Text(stringResource(R.string.ramp_start_target, snapshot.targetC),
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 HorizontalDivider()
                 if (stopPending) {
@@ -89,6 +93,10 @@ fun DashboardScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else Text(stringResource(R.string.daily_connection_warning))
             }
+        }
+        if (telemetryFresh && snapshot.sensorIdentityCandidate in 2..3) {
+            Text(stringResource(sensorObservation(snapshot.sensorIdentityCandidate)),
+                color=MaterialTheme.colorScheme.error, style=MaterialTheme.typography.bodyMedium)
         }
         if (!snapshot.heaterOutputBuildEnabled) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {

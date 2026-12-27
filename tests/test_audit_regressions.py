@@ -73,9 +73,10 @@ class AuditRegressionTests(unittest.TestCase):
             command = [CC, "-std=c11", "-D_CRT_SECURE_NO_WARNINGS",
                        "-I" + str(ROOT / "tests/safety_stubs"),
                        "-I" + str(ROOT / "tests/stubs"), "-I" + str(ROOT / "main"),
-                       "-I" + str(ROOT / "build/config"), "-I" + str(JSON), str(src)]
+                       "-I" + os.environ.get("SHU1_TEST_CONFIG", str(ROOT / "build/config")), "-I" + str(JSON), str(src)]
             if json:
                 command.append(str(JSON / "cJSON.c"))
+            if os.name != "nt": command.extend(["-D_DEFAULT_SOURCE","-include","strings.h","-lm","-pthread"])
             result = subprocess.run(command + ["-o", str(exe)], capture_output=True, text=True)
             if success:
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -308,6 +309,8 @@ bool shu1_moonraker_setup_status(cJSON *root) {
 }
 void shu1_state_get(shu1_state_t *out) {*out=snapshot;}
 int64_t esp_timer_get_time(void) {return 1000000;}
+shu1_control_guard_t shu1_control_guard_begin(void) {return (shu1_control_guard_t){.held=true};}
+void shu1_control_guard_end(shu1_control_guard_t *guard) {guard->held=false;}
 void shu1_control_snapshot(shu1_control_snapshot_t *out) {memset(out,0,sizeof(*out));}
 void shu1_control_lease_get_id_for(shu1_control_source_t src,char *out,size_t n) {out[0]=0;}
 const char *shu1_control_source_str(shu1_control_source_t src) {return "none";}
@@ -334,6 +337,7 @@ int main(void) {
     }
     snapshot.printer.moonraker_connected=true;
     snapshot.printer.klippy_ready=true;
+    strcpy(snapshot.printer.webhooks_state,"ready");
     snapshot.printer.subscribed=true;
     snapshot.printer.last_update_ms=1000;
     for (int pending=0;pending<2;pending++) {
@@ -382,6 +386,7 @@ static void apply_chamber_ema(shu1_printer_state_t *p,float f) {}
 ''' + function("moonraker_client.c", "static void parse_object_update(") + r'''
 int main(void) {
     const char *full="{\"print_stats\":{\"state\":\"printing\"},\"heater_bed\":{\"temperature\":65,\"target\":65},\"webhooks\":{\"state\":\"ready\"}}";
+    state.klippy_ready=true;
     cJSON *j=cJSON_Parse(full);parse_object_update(j);cJSON_Delete(j);
     assert(state.last_update_ms==1000);
     clock_ms=20000;

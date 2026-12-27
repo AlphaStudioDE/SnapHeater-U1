@@ -52,6 +52,7 @@ typedef enum {
 } shu1_output_t;
 
 typedef struct {
+    uint32_t invalidations; // survives a reconnect or a new print between control ticks
     bool moonraker_connected;
     bool klippy_ready;
     bool subscribed;
@@ -93,6 +94,9 @@ typedef struct {
     bool work_on;
     bool user_paused;
     int64_t user_pause_started_ms;
+    uint32_t job_id; // volatile, unrelated to preference/receipt revisions
+    uint32_t printer_invalidations;
+    bool fluid_job;
     int work_mode;
     int drying_mode;
     bool drying_running;
@@ -312,6 +316,7 @@ typedef struct {
     unsigned sensor_freeze_mask; // 1=chamber, 2=PTC, 3=both; 0=none/unspecified
     unsigned sensor_identity_candidate; // Experimental observer enum; never authorizes sensor remapping.
     int64_t last_sensor_ms;
+    int64_t ota_cold_since_ms;
     int64_t last_heat_off_ms;
     shu1_rise_detector_t rise_detector;
 
@@ -353,19 +358,12 @@ typedef struct {
     char safety_message[192];
 
 
+    bool pla_warning_active;
+    uint32_t pla_warning_repeats;
     int notification_level;
     char notification_code[48];
     char notification_message[192];
     int64_t notification_ms;
-
-    int history_head;
-    int history_count;
-    int64_t history_last_sample_ms;
-    float history_chamber_c[SHU1_HISTORY_SLOTS];
-    float history_ptc_c[SHU1_HISTORY_SLOTS];
-    float history_target_c[SHU1_HISTORY_SLOTS];
-    uint8_t history_heater_on[SHU1_HISTORY_SLOTS];
-    uint8_t history_fan_on[SHU1_HISTORY_SLOTS];
 
     int incident_report_seq;
     char incident_summary[256];
@@ -407,13 +405,25 @@ bool shu1_control_maintenance_active(void);
 bool shu1_control_start_allowed(void);
 bool shu1_control_outputs_busy(void);
 bool shu1_control_schedule_allowed(void);
+bool shu1_control_maintenance_ready(void);
 bool shu1_control_maintenance_begin(void);
+bool shu1_control_maintenance_still_safe(void);
+void shu1_control_boot_pending(bool pending);
 bool shu1_control_checkpoint_begin(void);
 bool shu1_control_network_setup_begin(void);
 void shu1_control_maintenance_end(void);
 void shu1_settings_stop(shu1_settings_t *settings);
 // Policy guard required. An older receipt cannot clear a newer alert.
 void shu1_virtual_door_ack(int64_t detected_ms);
+typedef struct {
+    bool active, pending, fan;
+    int mode, notification;
+    shu1_heater_fault_t fault;
+} shu1_panel_status_t;
+shu1_panel_status_t shu1_panel_status(void);
+void shu1_panel_notify(int level, const char *code, const char *message);
+void shu1_panel_button(int id);
+void shu1_state_outputs(bool heater, bool fan, bool update_fan);
 void shu1_state_init(void);
 SemaphoreHandle_t shu1_state_mutex(void);
 void shu1_state_get(shu1_state_t *out);

@@ -45,7 +45,7 @@ fun DiagnosticsScreen(snapshot: HeaterSnapshot) {
                 StatusRow(stringResource(R.string.diagnostics_ble_state), snapshot.ble)
                 StatusRow(stringResource(R.string.diagnostics_service), SnapHeaterBleContract.ServiceUuid.toString().take(13) + "...")
                 StatusRow(stringResource(R.string.diagnostics_firmware), snapshot.firmwareVersion)
-                StatusRow(stringResource(R.string.diagnostics_control_owner), snapshot.controlOwner)
+                StatusRow(stringResource(R.string.diagnostics_control_owner), snapshot.controlOwner.let { if (it.equals("fluid",true)) "FluidU1" else it })
                 StatusRow(stringResource(R.string.diagnostics_control_revision), snapshot.controlStateRevision.toString())
                 StatusRow(
                     stringResource(R.string.diagnostics_control_lease),
@@ -84,7 +84,7 @@ fun DiagnosticsScreen(snapshot: HeaterSnapshot) {
                 modifier = Modifier.fillMaxWidth().padding(14.dp),
             ) {
                 Text(stringResource(R.string.diagnostics_fan_timing), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                StatusRow(stringResource(R.string.diagnostics_driver), if (snapshot.fanTriacControl) "Held-gate ON/OFF / zero-cross" else "Locked OFF", valueColor = if (snapshot.fanTriacControl) StatusColors.Good else StatusColors.Warning)
+                StatusRow(stringResource(R.string.diagnostics_driver), if (snapshot.fanTriacControl) "ON/OFF · ZC" else stringResource(R.string.value_disabled), valueColor = if (snapshot.fanTriacControl) StatusColors.Good else StatusColors.Warning)
                 StatusRow(
                     stringResource(R.string.diagnostics_zero_cross_signal),
                     if (snapshot.zeroCrossSignalPresent) stringResource(R.string.common_present) else stringResource(R.string.common_missing),
@@ -104,13 +104,11 @@ fun DiagnosticsScreen(snapshot: HeaterSnapshot) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth().padding(14.dp),
             ) {
-                Text(stringResource(R.string.diagnostics_event_log), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                LogLine("00:01", "Status source: ${snapshot.ble}")
-                LogLine("00:03", "Hardware map loaded: ${snapshot.hardwareMapName}")
-                LogLine("00:05", "TRIAC fan: GPIO${snapshot.fanGpio} gate, GPIO${snapshot.zeroCrossGpio} zero-cross")
-                LogLine("00:08", "Heater build enabled: ${snapshot.heaterOutputBuildEnabled}")
-                LogLine("00:11", "Temperature history enabled: ${snapshot.tempHistoryEnabled}")
-                LogLine("00:13", "Incident reports enabled: ${snapshot.incidentReportEnabled}")
+                StatusRow(stringResource(R.string.diagnostics_id), snapshot.deviceId.ifEmpty { "—" })
+                Text(stringResource(sensorObservation(snapshot.sensorIdentityCandidate)),
+                    style=MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.diagnostics_airflow_limit),
+                    style=MaterialTheme.typography.bodySmall)
             }
         }
 
@@ -133,11 +131,10 @@ fun DiagnosticsScreen(snapshot: HeaterSnapshot) {
     }
 }
 
-@Composable
-private fun LogLine(time: String, message: String) {
-    Text(
-        "$time  $message",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+internal fun sensorObservation(candidate: Int): Int = when (candidate) {
+    1 -> R.string.sensor_normal_candidate
+    2 -> R.string.sensor_swap_candidate
+    3 -> R.string.sensor_conflict
+    4 -> R.string.sensor_inconclusive
+    else -> R.string.sensor_unknown
 }

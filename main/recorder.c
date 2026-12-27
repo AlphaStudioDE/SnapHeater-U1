@@ -87,7 +87,7 @@ static void recorder_task(void *arg) {
         xSemaphoreTake(lock,portMAX_DELAY);
         heater_total=heater_base+rt->heater_usage_35c_ms;
         fan_total=fan_base+rt->fan_on_accum_ms;
-        if (sampled==UINT32_MAX || seconds-sampled>=SAMPLE_INTERVAL_S) {
+        if (st->temp_history_enabled && (sampled==UINT32_MAX || seconds-sampled>=SAMPLE_INTERVAL_S)) {
             sampled=seconds;
             record_t r={.seq=++sequence,.seconds=seconds,
                 .chamber=rt->chamber_sensor_status==SHU1_SENSOR_OK?temperature(rt->chamber_temp_c):INT16_MIN,

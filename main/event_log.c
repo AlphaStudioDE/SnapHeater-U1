@@ -29,6 +29,7 @@ static uint32_t g_seq;
 static uint32_t g_head;
 static SemaphoreHandle_t g_lock;
 static char g_boot[17];
+const char *shu1_event_boot_id(void) { return g_boot; }
 
 static void copy_event_text(char *dest, size_t capacity, const char *src) {
     size_t i=0;
@@ -49,6 +50,19 @@ void shu1_event_log_add(const char *level, const char *code, const char *message
     if (!g_lock) return;
     // Diagnostics may be lost under contention; thermal control must not wait.
     if(xSemaphoreTake(g_lock,0)!=pdTRUE) return;
+    // Keep at least the last four critical alerts across ordinary event churn.
+    // Move at most four records, preserving sequence order for phone cursors.
+    if (g_seq >= SHU1_EVENT_LOG_CAP && !strcmp(g_events[g_head].level,"critical")) {
+        unsigned critical=0, victim=SHU1_EVENT_LOG_CAP;
+        for (unsigned i=0;i<SHU1_EVENT_LOG_CAP && critical<=4;++i) {
+            if (!strcmp(g_events[(g_head+i)%SHU1_EVENT_LOG_CAP].level,"critical")) ++critical;
+            else if (victim==SHU1_EVENT_LOG_CAP) victim=i;
+        }
+        if (critical<=4 && victim<SHU1_EVENT_LOG_CAP) {
+            for (unsigned i=victim;i>0;--i)
+                g_events[(g_head+i)%SHU1_EVENT_LOG_CAP]=g_events[(g_head+i-1)%SHU1_EVENT_LOG_CAP];
+        }
+    }
     shu1_event_t *e = &g_events[g_head % SHU1_EVENT_LOG_CAP];
     e->seq = ++g_seq;
     e->ms = esp_timer_get_time() / 1000;
@@ -99,11 +113,15 @@ cJSON *shu1_event_notifications(void) {
 cJSON *shu1_event_log_to_json(void) {
     cJSON *arr = cJSON_CreateArray();
     if (!arr || !g_lock) return arr;
+    shu1_event_t *copy=calloc(SHU1_EVENT_LOG_CAP,sizeof(*copy));
+    if (!copy) { cJSON_Delete(arr); return NULL; }
     xSemaphoreTake(g_lock, portMAX_DELAY);
-    uint32_t total = g_seq < SHU1_EVENT_LOG_CAP ? g_seq : SHU1_EVENT_LOG_CAP;
-    uint32_t start = (g_seq < SHU1_EVENT_LOG_CAP) ? 0 : g_head;
+    const uint32_t total = g_seq < SHU1_EVENT_LOG_CAP ? g_seq : SHU1_EVENT_LOG_CAP;
+    const uint32_t start = (g_seq < SHU1_EVENT_LOG_CAP) ? 0 : g_head;
+    for (uint32_t i=0;i<total;++i) copy[i]=g_events[(start+i)%SHU1_EVENT_LOG_CAP];
+    xSemaphoreGive(g_lock);
     for (uint32_t i = 0; i < total; ++i) {
-        const shu1_event_t *e = &g_events[(start + i) % SHU1_EVENT_LOG_CAP];
+        const shu1_event_t *e = &copy[i];
         if (e->seq == 0) continue;
         cJSON *o = cJSON_CreateObject();
         cJSON_AddNumberToObject(o, "seq", e->seq);
@@ -113,6 +131,6 @@ cJSON *shu1_event_log_to_json(void) {
         cJSON_AddStringToObject(o, "message", e->message);
         cJSON_AddItemToArray(arr, o);
     }
-    xSemaphoreGive(g_lock);
+    free(copy);
     return arr;
 }

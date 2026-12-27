@@ -27,14 +27,20 @@ fun OtaCard(address: String, snapshot: HeaterSnapshot, healthy: Boolean, busy: B
     val scope=rememberCoroutineScope()
     var image by remember(address) { mutableStateOf<ByteArray?>(null) }
     var status by remember(address) { mutableStateOf("") }
-    var progress by remember(address) { mutableStateOf(0f) }
+    var progress by remember(address) { mutableFloatStateOf(0f) }
     var uploading by remember { mutableStateOf(false) }
     val errorText=stringResource(R.string.ota_failed)
     val acceptedText=stringResource(R.string.ota_accepted)
-    val eligible=healthy && !busy && !uploading && snapshot.mode==AppMode.SafeStop &&
-        !snapshot.fanOn && address.isNotBlank() && !address.startsWith("ble://")
+    val idle=healthy && !busy && !uploading && snapshot.mode==AppMode.SafeStop &&
+        snapshot.stopConfirmed && !snapshot.paused && !snapshot.scheduledPreheatEnabled &&
+        !snapshot.faultLatched && !snapshot.faultInhibited && !snapshot.fanOn &&
+        address.isNotBlank() && !address.startsWith("ble://") && snapshot.deviceId.isNotBlank()
+    // 1.0.1 did not expose a readiness field. The old firmware still decides admission.
+    val ready=snapshot.otaReady || (snapshot.firmwareVersion in setOf("1.0.0","1.0.1","0.9.9") &&
+        snapshot.chamberC in 0..29 && snapshot.ptcC in 0..29)
+    val eligible=idle && ready && snapshot.otaEnabled
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if(uri!=null) scope.launch {
+        if(uri!=null && eligible) scope.launch {
             onBusy(true)
             runCatching { withContext(Dispatchers.IO) {
                 context.contentResolver.openInputStream(uri)?.use { input ->
@@ -55,6 +61,26 @@ fun OtaCard(address: String, snapshot: HeaterSnapshot, healthy: Boolean, busy: B
         Column(Modifier.padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.ota_title),style=MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.ota_note))
+            Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                Text(stringResource(R.string.ota_allow),Modifier.weight(1f))
+                Switch(checked=snapshot.otaEnabled, enabled=idle, onCheckedChange={ allow ->
+                    val id=snapshot.deviceId
+                    val revision=snapshot.controlStateRevision
+                    onBusy(true)
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                val token=RestCredentials(context.applicationContext).get(address)
+                                SnapHeaterApiClient(address,token,id).setOtaEnabled(allow,revision)
+                            }
+                            status=""
+                        } catch (_:Exception) {status=errorText}
+                        finally {onBusy(false)}
+                    }
+                })
+            }
+            if (!eligible && !uploading) Text(stringResource(R.string.ota_wait),
+                style=MaterialTheme.typography.bodySmall)
             Button(enabled=eligible,onClick={ picker.launch(arrayOf("application/octet-stream","application/macbinary","*/*")) }) {
                 ActionLabel(Icons.Outlined.SystemUpdate,stringResource(R.string.ota_choose))
             }
@@ -70,12 +96,12 @@ fun OtaCard(address: String, snapshot: HeaterSnapshot, healthy: Boolean, busy: B
         confirmButton={TextButton(enabled=eligible,onClick={
             val selected=image ?: return@TextButton
             val identity=snapshot.deviceId
-            uploading=true; onBusy(true); image=null
+            progress=0f; uploading=true; onBusy(true); image=null
             scope.launch {
                 try {
                     val token=RestCredentials(context.applicationContext).get(address)
                     val reply=withContext(Dispatchers.IO) {
-                        SnapHeaterApiClient(address,token).uploadFirmware(selected,identity) { value ->
+                        SnapHeaterApiClient(address,token,identity).uploadFirmware(selected,identity) { value ->
                             scope.launch { progress=value }
                         }
                     }

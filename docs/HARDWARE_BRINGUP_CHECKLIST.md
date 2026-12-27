@@ -1,3 +1,5 @@
+> **Engineering checklist.** Some steps assume a separate non-heating fixture. The 1.0.2 defaults compile live outputs and disable raw probes. Read [current limitations](SAFETY_STATUS.md) before considering bench work.
+
 # SnapHeater U1 Hardware Bring-Up Checklist
 
 > **Historical engineering checklist, not current executable instructions.**

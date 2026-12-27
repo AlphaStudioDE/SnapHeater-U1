@@ -1,4 +1,4 @@
-/* Fluid DIY chamber SDK v1 provider. All HTTP I/O is outside the policy guard. */
+/* FluidU1 DIY chamber SDK v1 provider. All HTTP I/O is outside the policy guard. */
 #include "fluid_provider.h"
 #include "app_state.h"
 #include "control_lease.h"
@@ -147,7 +147,7 @@ static void exchange(void) {
                 valid=shu1_control_claim(SHU1_CONTROL_FLUID,false,ctl.revision,NULL)==SHU1_CONTROL_OK;
                 if(valid) {
                     if(!last_target) shu1_settings_stop(&st);
-                    st.work_on=true; st.work_mode=SHU1_MODE_POWER_ON; st.target_temp_c=target;
+                    st.work_on=true; st.fluid_job=true; st.work_mode=SHU1_MODE_POWER_ON; st.target_temp_c=target;
                     shu1_state_update_settings_command(&st); shu1_safety_wake();
                 }
             }

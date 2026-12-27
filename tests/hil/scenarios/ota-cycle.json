@@ -1,30 +1,119 @@
 {
   "name": "OTA inactive-slot cycle",
-  "targets": ["devboard"],
+  "targets": [
+    "devboard"
+  ],
   "requires_ota_write": true,
   "steps": [
     {
       "name": "start from unconditional safe stop",
-      "request": {"method": "POST", "path": "/api/settings", "json": {"safe_stop": true}},
-      "expect": {"http_status": 200, "settings.work_on": false, "runtime.heater_output_on": false}
+      "request": {
+        "method": "POST",
+        "path": "/api/settings",
+        "json": {
+          "safe_stop": true
+        }
+      },
+      "expect": {
+        "http_status": 200,
+        "settings.work_on": false,
+        "runtime.heater_output_on": false
+      }
+    },
+    {
+      "name": "capture device, previous boot and expected inactive slot",
+      "request": {
+        "path": "/api/health"
+      },
+      "expect": {
+        "http_status": 200,
+        "ok": true,
+        "self_test": true,
+        "control_healthy": true,
+        "device_id": {
+          "ne": ""
+        },
+        "boot": {
+          "ne": ""
+        },
+        "inactive": {
+          "ne": ""
+        },
+        "image_id": {
+          "ne": "$image_id"
+        }
+      },
+      "save": {
+        "device": "device_id",
+        "old_boot": "boot",
+        "old_slot": "slot",
+        "old_image": "image_id",
+        "new_slot": "inactive"
+      }
     },
     {
       "name": "enable authenticated OTA",
-      "request": {"method": "POST", "path": "/api/settings", "json": {"ota_enabled": true}},
-      "expect": {"http_status": 200}
+      "request": {
+        "method": "POST",
+        "path": "/api/settings",
+        "json": {
+          "ota_enabled": true
+        },
+        "device": "$device"
+      },
+      "expect": {
+        "http_status": 200
+      }
+    },
+    {
+      "name": "wait for stable cold qualification on the test fixture",
+      "wait_s": 12
     },
     {
       "name": "upload selected app image to inactive slot",
-      "request": {"method": "POST", "path": "/update", "body_file": "$firmware"},
-      "expect": {"http_status": 200, "ok": true, "rebooting": true, "project": {"contains": "SnapHeater"}}
+      "request": {
+        "method": "POST",
+        "path": "/update",
+        "body_file": "$firmware",
+        "device": "$device"
+      },
+      "expect": {
+        "http_status": 200,
+        "ok": true,
+        "rebooting": true,
+        "project": {
+          "contains": "SnapHeater"
+        },
+        "slot": "$new_slot",
+        "sha256": "$file_sha",
+        "version": "$version"
+      },
+      "timeout_s": 70
     },
-    {"name": "wait for reboot and health gate", "wait_s": 8},
+    {
+      "name": "wait for reboot and health gate",
+      "wait_s": 8
+    },
     {
       "name": "new application becomes healthy",
-      "request": {"path": "/api/health"},
+      "request": {
+        "path": "/api/health"
+      },
       "attempts": 12,
       "retry_delay_s": 2,
-      "expect": {"http_status": 200, "ok": true}
+      "expect": {
+        "http_status": 200,
+        "ok": true,
+        "self_test": true,
+        "control_healthy": true,
+        "device_id": "$device",
+        "boot": {
+          "ne": "$old_boot"
+        },
+        "slot": "$new_slot",
+        "image_id": "$image_id",
+        "version": "$version"
+      }
     }
   ]
 }

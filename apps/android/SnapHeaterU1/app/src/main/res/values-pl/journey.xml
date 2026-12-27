@@ -2,11 +2,11 @@
     <string name="last_recovery">Ostatnie uzupełnienie historii z Pandy: %1$d próbek</string>
     <string name="recovery_fragment">Odzyskano %1$d · %2$s – %3$s</string>
     <string name="journey_elapsed">%1$d s od pierwszej zapisanej próbki nagrzewania</string>
-    <string name="fluid_pair_help">Połącz się przez LAN po zatrzymaniu i schłodzeniu Pandy. Wpisz token dostawcy skonfigurowany w drukarce z Fluid.</string>
-    <string name="fluid_token">Token dostawcy Fluid</string>
-    <string name="fluid_pair">Sparuj z Fluid</string>
-    <string name="fluid_unpair">Usuń parowanie Fluid</string>
-    <string name="fluid_restart">Zapisano. Uruchom Pandę ponownie, aby zastosować parowanie Fluid.</string>
+    <string name="fluid_pair_help">Połącz się przez LAN po zatrzymaniu i schłodzeniu Pandy. Wpisz token dostawcy skonfigurowany w drukarce z FluidU1.</string>
+    <string name="fluid_token">Token dostawcy FluidU1</string>
+    <string name="fluid_pair">Sparuj z FluidU1</string>
+    <string name="fluid_unpair">Usuń parowanie FluidU1</string>
+    <string name="fluid_restart">Zapisano. Uruchom Pandę ponownie, aby zastosować parowanie FluidU1.</string>
     <string name="recovered_samples">Odzyskano z Pandy w tym zakresie: %1$d próbek (turkusowe znaczniki)</string>
     <string name="journey_title">Przebieg wydruku · wybrany zakres</string>
     <string name="journey_target">Pierwszy odczyt na poziomie celu: %1$s</string>

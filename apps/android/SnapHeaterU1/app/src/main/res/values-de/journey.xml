@@ -2,11 +2,11 @@
     <string name="last_recovery">Zuletzt vom Panda nachgeladen: %1$d Messwerte</string>
     <string name="recovery_fragment">%1$d nachgeladen · %2$s – %3$s</string>
     <string name="journey_elapsed">%1$d s seit der ersten Vorheizprobe</string>
-    <string name="fluid_pair_help">Über LAN mit dem gestoppten und abgekühlten Gerät verbinden. Provider-Token aus der Fluid-Druckerkonfiguration eingeben.</string>
-    <string name="fluid_token">Fluid-Provider-Token</string>
-    <string name="fluid_pair">Mit Fluid koppeln</string>
-    <string name="fluid_unpair">Fluid-Kopplung entfernen</string>
-    <string name="fluid_restart">Gespeichert. Panda neu starten, um die Fluid-Kopplung anzuwenden.</string>
+    <string name="fluid_pair_help">Über LAN mit dem gestoppten und abgekühlten Gerät verbinden. Provider-Token aus der FluidU1-Druckerkonfiguration eingeben.</string>
+    <string name="fluid_token">FluidU1-Provider-Token</string>
+    <string name="fluid_pair">Mit FluidU1 koppeln</string>
+    <string name="fluid_unpair">FluidU1-Kopplung entfernen</string>
+    <string name="fluid_restart">Gespeichert. Panda neu starten, um die FluidU1-Kopplung anzuwenden.</string>
     <string name="recovered_samples">Vom Gerät nachgeladen: %1$d Messwerte (türkis markiert)</string>
     <string name="journey_title">Druckverlauf · gewählter Zeitraum</string>
     <string name="journey_target">Solltemperatur erstmals beobachtet um %1$s</string>

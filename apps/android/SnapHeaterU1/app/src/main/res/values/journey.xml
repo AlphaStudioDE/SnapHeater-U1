@@ -2,11 +2,11 @@
     <string name="last_recovery">Latest recovery from Panda: %1$d samples</string>
     <string name="recovery_fragment">%1$d recovered · %2$s – %3$s</string>
     <string name="journey_elapsed">%1$d s from first recorded preheat sample</string>
-    <string name="fluid_pair_help">Connect over LAN with the Panda stopped and cooled. Enter the provider token configured on the Fluid printer.</string>
-    <string name="fluid_token">Fluid provider token</string>
-    <string name="fluid_pair">Pair with Fluid</string>
-    <string name="fluid_unpair">Remove Fluid pairing</string>
-    <string name="fluid_restart">Saved. Restart the Panda to apply the Fluid pairing.</string>
+    <string name="fluid_pair_help">Connect over LAN with the Panda stopped and cooled. Enter the provider token configured on the FluidU1 printer.</string>
+    <string name="fluid_token">FluidU1 provider token</string>
+    <string name="fluid_pair">Pair with FluidU1</string>
+    <string name="fluid_unpair">Remove FluidU1 pairing</string>
+    <string name="fluid_restart">Saved. Restart the Panda to apply the FluidU1 pairing.</string>
     <string name="recovered_samples">Recovered from Panda in this range: %1$d samples (cyan marks)</string>
     <string name="journey_title">Print timeline · selected range</string>
     <string name="journey_target">Target first observed at %1$s</string>

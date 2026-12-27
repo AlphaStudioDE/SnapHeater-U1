@@ -9,7 +9,7 @@ from `main/app_config.h`. Android has its own version name and increasing code.
 After building, generate an integrity/provenance record, for example:
 
 ```text
-python tools/build_manifest.py --build build-panda-tester --apk apps/android/SnapHeaterU1/app/build/outputs/apk/debug/app-debug.apk
+python tools/build_manifest.py --build build-102 --apk apps/android/SnapHeaterU1/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 The generated `build-manifest.json` stays in the build directory. It records

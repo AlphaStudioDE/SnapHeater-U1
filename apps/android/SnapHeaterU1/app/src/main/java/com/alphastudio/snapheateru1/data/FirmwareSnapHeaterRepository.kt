@@ -31,7 +31,7 @@ class FirmwareSnapHeaterRepository(
         rememberControl(client.postSettings(JSONObject().put("virtual_door_ack", detectedMs)).toHeaterSnapshot())
 
     override fun setVirtualDoorDetection(enabled: Boolean): HeaterSnapshot =
-        command(JSONObject().put("virtual_door_detection_enabled", enabled).put("takeover", true))
+        command(JSONObject().put("virtual_door_detection_enabled", enabled))
 
     private fun command(payload: JSONObject): HeaterSnapshot {
         if (leaseId.isNotBlank()) payload.put("lease_id", leaseId)
@@ -66,7 +66,7 @@ class FirmwareSnapHeaterRepository(
 
     override fun applySettings(snapshot: HeaterSnapshot): HeaterSnapshot = command(snapshot.jobPayload())
 
-    override fun savePreferences(snapshot: HeaterSnapshot): HeaterSnapshot = command(snapshot.preferencesPayload().put("takeover", true))
+    override fun savePreferences(snapshot: HeaterSnapshot): HeaterSnapshot = command(snapshot.preferencesPayload())
     override fun schedulePreheat(snapshot: HeaterSnapshot): HeaterSnapshot = command(snapshot.schedulePayload())
 
     override fun applySafety(snapshot: HeaterSnapshot, armLatch: Boolean, disarmLatch: Boolean): HeaterSnapshot {
@@ -83,18 +83,20 @@ class FirmwareSnapHeaterRepository(
     }
 
     fun checkHealth(): HeaterSnapshot {
-        client.health()
+        client.status() // Verify identity before sending an access token.
         client.verifyAccess() // Authenticated, read-only: status alone does not prove control access.
         return snapshot()
     }
 }
 
-private fun JSONObject.toHeaterSnapshot(): HeaterSnapshot {
+internal fun JSONObject.toHeaterSnapshot(): HeaterSnapshot {
+    requireDevice(this,"")
     val settings = optJSONObject("settings") ?: JSONObject()
     val runtime = optJSONObject("runtime") ?: JSONObject()
     val printer = optJSONObject("printer") ?: JSONObject()
     val pins = optJSONObject("hardware_pins") ?: JSONObject()
-    val control = optJSONObject("control") ?: JSONObject()
+    val control = getJSONObject("control")
+    require(settings.opt("work_on") is Boolean && runtime.opt("heater_output_on") is Boolean && validRevision(control))
 
     val mode = firmwareModeToAppMode(
         workOn = if (settings.has("work_on")) settings.optBoolean("work_on") else null,
@@ -111,6 +113,8 @@ private fun JSONObject.toHeaterSnapshot(): HeaterSnapshot {
     val progress = (printer.optDouble("progress", 0.0) * 100.0).toInt().coerceIn(0, 100)
 
     return HeaterSnapshot(
+        stopConfirmed = settings.opt("work_on") == false && runtime.opt("heater_output_on") == false,
+        sensorIdentityCandidate = runtime.optInt("sensor_identity_candidate",0),
         settingsPersistenceKnown=has("settings_pending") && has("settings_persist_ok"),
         settingsPending=optBoolean("settings_pending",false),
         settingsPersistOk=optBoolean("settings_persist_ok",false),
@@ -127,7 +131,8 @@ private fun JSONObject.toHeaterSnapshot(): HeaterSnapshot {
             runtime.optDouble("ptc_temp", Double.NaN).isFinite() &&
             runtime.optString("warehouse_sensor_status")=="ok" && runtime.optString("ptc_sensor_status")=="ok",
         effectiveTargetC = runtime.optInt("heater_effective_target_c", 0),
-        targetC = settings.optInt("set_temp", 45),
+        targetC = if (mode == AppMode.Preheat) settings.optInt("preheat_target",45)
+                  else settings.optInt("set_temp", 45),
         safetyScore = runtime.optInt("safety_score", settings.optInt("safety_score", 0)),
         setupValidationPassed = runtime.optBoolean("setup_validation_passed", settings.optBoolean("setup_validation_passed", false)),
         outputSafetyLatchArmed = settings.optBoolean("output_safety_latch_armed", false),
@@ -197,6 +202,8 @@ private fun JSONObject.toHeaterSnapshot(): HeaterSnapshot {
         localOnlyMode = settings.optBoolean("local_only_mode", true),
         symbiontModeEnabled = settings.optBoolean("symbiont_mode_enabled", false),
         symbiontVentilationAllowed = settings.optBoolean("symbiont_ventilation_allowed", false),
+        otaEnabled = settings.optBoolean("ota_enabled", false),
+        otaReady = optBoolean("ota_ready", false),
         otaRollbackReady = optJSONObject("ota")?.optJSONObject("inactive_slot")
             ?.optBoolean("accepted_identity", false) == true,
         hardwareMapName = pins.optString("map_name", "panda_breath_accepted"),

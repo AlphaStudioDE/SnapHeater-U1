@@ -115,11 +115,13 @@ int main(void) {
         self.compile(audit.COMMON+r'''
 #include "printer_setup_rules.h"
 typedef struct {shu1_device_config_t cfg;char id[33];} setup_request_t;
-static int g_setup_queue=1,g_setup_mux,sent,released;
-static bool g_maintenance,outputs;
+static int g_setup_queue=1,sent,released;
+static portMUX_TYPE g_setup_mux=portMUX_INITIALIZER_UNLOCKED;
+static bool g_maintenance,outputs,g_boot_pending;
 static char g_setup_id[33],g_setup_phase[24];
-static shu1_settings_t st;
-shu1_settings_t shu1_state_get_settings(void) {return st;}
+static shu1_state_t g_state;
+static SRWLOCK state_lock = SRWLOCK_INIT;
+static SemaphoreHandle_t g_state_mutex = &state_lock;
 bool shu1_control_outputs_busy(void) {return outputs;}
 void shu1_control_snapshot(shu1_control_snapshot_t *out) {memset(out,0,sizeof(*out));out->revision=7;}
 static void setup_phase(const char *p) {strcpy(g_setup_phase,p);}
@@ -130,15 +132,16 @@ static int xQueueSend(int q,const setup_request_t *r,int timeout) {sent++;assert
 audit.function("moonraker_client.c","esp_err_t shu1_moonraker_setup_request(")+r'''
 int main(void) {
  cJSON *root=cJSON_Parse("{\"expected_revision\":7,\"printer_setup\":{\"host\":\"host\",\"port\":7125,\"api_key\":\"key\",\"id\":\"0123456789abcdef0123456789abcdef\"}}");
- for(int i=0;i<7;i++) {
-  memset(&st,0,sizeof(st));outputs=false;g_maintenance=false;
-  if(i==0)st.work_on=true;
-  if(i==1)st.work_on=st.user_paused=true;
-  if(i==2)st.scheduled_preheat_enabled=true;
+ for(int i=0;i<8;i++) {
+  memset(&g_state.settings,0,sizeof(g_state.settings));outputs=false;g_maintenance=false;
+  g_boot_pending=(i==6);
+  if(i==0)g_state.settings.work_on=true;
+  if(i==1)g_state.settings.work_on=g_state.settings.user_paused=true;
+  if(i==2)g_state.settings.scheduled_preheat_enabled=true;
   if(i==3)outputs=true;
   if(i==4)g_maintenance=true;
-  if(i==5)st.drying_running=true;
-  if(i==6)cJSON_ReplaceItemInObject(root,"expected_revision",cJSON_CreateNumber(6));
+  if(i==5)g_state.settings.drying_running=true;
+  if(i==7)cJSON_ReplaceItemInObject(root,"expected_revision",cJSON_CreateNumber(6));
   assert(shu1_moonraker_setup_request(root)!=ESP_OK && sent==0 && released==0);
  }
  cJSON_ReplaceItemInObject(root,"expected_revision",cJSON_CreateNumber(7));

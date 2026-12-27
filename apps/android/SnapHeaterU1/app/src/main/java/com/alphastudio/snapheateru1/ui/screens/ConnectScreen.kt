@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.BluetoothSearching
+import androidx.compose.material.icons.automirrored.outlined.BluetoothSearching
 import com.alphastudio.snapheateru1.ui.components.ActionLabel
 import com.alphastudio.snapheateru1.ui.LanguagePicker
 import androidx.compose.material.icons.filled.PlayArrow
@@ -215,7 +215,7 @@ fun ConnectScreen(
                     enabled = !isScanning,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Outlined.BluetoothSearching, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Outlined.BluetoothSearching, contentDescription = null)
                     Spacer(modifier = Modifier.size(8.dp))
                     Text(if (isScanning) stringResource(R.string.status_scanning) else stringResource(R.string.connect_search))
                 }

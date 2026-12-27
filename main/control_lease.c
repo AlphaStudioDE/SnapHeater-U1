@@ -98,6 +98,16 @@ bool shu1_control_lease_heartbeat_for(shu1_control_source_t source,
     return valid;
 }
 
+// A preference changes the revision, never the deadline, lease or source.
+shu1_control_result_t shu1_control_preference(uint32_t expected_revision) {
+    if (!g_lock) return SHU1_CONTROL_NOT_OWNER;
+    xSemaphoreTake(g_lock, portMAX_DELAY);
+    const bool current = expected_revision == g_revision;
+    if (current) advance_revision_locked();
+    xSemaphoreGive(g_lock);
+    return current ? SHU1_CONTROL_OK : SHU1_CONTROL_STALE;
+}
+
 void shu1_control_release_any(void) {
     if (!g_lock) return;
     xSemaphoreTake(g_lock, portMAX_DELAY);

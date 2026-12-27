@@ -1,27 +1,17 @@
-# Documentation
+# SnapHeater U1 documentation
 
-Recommended reading order:
+## Start with 1.0.2
 
-For **0.9.9 testing prerelease**, start with:
+1. [Safety status and open hardware checks](SAFETY_STATUS.md) and [risk notice](HARDWARE_LIABILITY_DISCLAIMER.md)
+2. [Release notes and audit corrections](RELEASE_1.0.2.md)
+3. [Installation, Android upgrade and return to stock](INSTALL_1.0.2.md)
+4. [Features](../FEATURE_MATRIX.md), [gallery](GALLERY.md) and [Polski](README_PL.md)
 
-- [Install / OTA / Android](INSTALL_0.9.9.md)
-- [Release notes](RELEASE_0.9.9.md)
-- [Current implementation](CURRENT_IMPLEMENTATION.md)
-- [Risk notice](HARDWARE_LIABILITY_DISCLAIMER.md)
-- [Project story / Innovation Fund brief](PROJECT_STORY.md)
-- [Gallery](GALLERY.md)
+## Integration and engineering
 
-Older versioned design notes and changelogs are historical. Where they disagree,
-the 0.9.9 release guide and current implementation take precedence. No old
-manual-arming or retired-feature description is an instruction to bypass safeguards.
+- [Current behavior](CURRENT_IMPLEMENTATION.md) and [control contract for LAN and BLE](APP_CONTROL_CONTRACT.md)
+- [Panel](physical_controls_leds.md), [fan and zero-cross](panda_breath_fan_triac.md) and [sensor identity](SENSOR_IDENTITY_EXPERIMENT.md)
+- [Printer setup](MOONRAKER_SETUP.md), [Symbiont](SYMBIONT.md) and [FluidU1 pairing](FLUID.md)
+- [Build](TESTER_BUILD.md), [offline tests](TESTING.md), [provenance](BUILD_PROVENANCE.md) and [separate bench tests](HIL.md)
 
-Start with [current safety status](SAFETY_STATUS.md) and [offline testing](TESTING.md).
-
-1. [System diagrams](SYSTEM_DIAGRAMS.md)
-2. [API notes](api.md)
-3. [BLE / Android notes](ble_android.md)
-4. [Snapmaker U1 / Moonraker integration](snapmaker_u1_moonraker_integration.md)
-5. [Safety model](safety.md)
-6. [Physical controls and LEDs](physical_controls_leds.md)
-
-The public documentation focuses on the project architecture, features, safety model and planned bring-up path.
+Older release notes, installation instructions and design proposals describe their own revisions. Use the 1.0.2 documents above for this source tree.

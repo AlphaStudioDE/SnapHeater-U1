@@ -127,14 +127,15 @@ static bool contains_icase(const char *haystack, const char *needle) {
 }
 
 static const char *normalize_state(const char *state) {
-    if (!state || !state[0]) return "idle";
+    if (!state || !state[0]) return "unknown";
     if (!strcasecmp(state, "standby") || !strcasecmp(state, "ready") ||
         !strcasecmp(state, "operational") || !strcasecmp(state, "idle")) return "idle";
     if (!strcasecmp(state, "printing") || !strcasecmp(state, "print") || !strcasecmp(state, "busy")) return "printing";
     if (!strcasecmp(state, "paused") || !strcasecmp(state, "pause")) return "paused";
     if (!strcasecmp(state, "complete") || !strcasecmp(state, "completed") ||
         !strcasecmp(state, "finished") || !strcasecmp(state, "finish")) return "complete";
-    if (!strcasecmp(state, "error") || !strcasecmp(state, "cancelled") || !strcasecmp(state, "canceled")) return "error";
+    if (!strcasecmp(state, "cancelled") || !strcasecmp(state, "canceled")) return "cancelled";
+    if (!strcasecmp(state, "error")) return "error";
     if (!strcasecmp(state, "timeout")) return "timeout";
     return state;
 }
@@ -542,7 +543,8 @@ static void parse_object_update(cJSON *objects) {
     cJSON *bed_temp = cJSON_GetObjectItem(bed, "temperature");
     cJSON *bed_target = cJSON_GetObjectItem(bed, "target");
     cJSON *web_state = cJSON_GetObjectItem(webhooks, "state");
-    if (cJSON_IsString(ps_state) && cJSON_IsString(web_state) &&
+    if (pr.klippy_ready && cJSON_IsString(ps_state) && cJSON_IsString(web_state) &&
+        !strcmp(pr.webhooks_state,"ready") &&
         cJSON_IsNumber(bed_temp) && isfinite(bed_temp->valuedouble) &&
         cJSON_IsNumber(bed_target) && isfinite(bed_target->valuedouble))
         pr.last_update_ms = now_ms();
@@ -571,6 +573,7 @@ static void parse_moonraker_message(const char *data, int len) {
             bool ready = klippy && strcmp(klippy, "ready") == 0;
             shu1_printer_state_t pr = shu1_state_get_printer();
             pr.klippy_ready = ready;
+            if (!ready) pr.last_update_ms = 0;
             pr.last_ws_message_ms = now_ms();
             shu1_state_update_printer(&pr);
             g_autodetect_pending = ready;
@@ -615,6 +618,7 @@ static void parse_moonraker_message(const char *data, int len) {
     } else if (method && (!strcmp(method, "notify_klippy_shutdown") || !strcmp(method, "notify_klippy_disconnected"))) {
         shu1_printer_state_t pr = shu1_state_get_printer();
         pr.klippy_ready = false;
+        pr.last_update_ms = 0;
         pr.subscribed = false;
         pr.autodetect_done = false;
         shu1_state_update_printer(&pr);

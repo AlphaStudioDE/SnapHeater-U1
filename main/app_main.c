@@ -104,12 +104,32 @@ void app_main(void) {
 
     // Thermal supervision precedes potentially blocking services.
     if(shu1_settings_deferred_start()!=ESP_OK) shu1_safety_latch_inhibit();
+    shu1_control_boot_pending(true);
     ESP_ERROR_CHECK(shu1_safety_start());
     ESP_ERROR_CHECK(shu1_safety_wait_healthy(3000));
-    if (shu1_recorder_start()!=ESP_OK) ESP_LOGE(TAG,"History recorder unavailable; thermal control remains active");
+    const bool recorder_ok = shu1_recorder_start() == ESP_OK;
+    const bool ble_ok = shu1_ble_start() == ESP_OK;
+    const bool panel_ok = shu1_physical_controls_start() == ESP_OK;
 
-    if (shu1_ble_start() != ESP_OK) ESP_LOGE(TAG, "BLE unavailable; thermal supervision remains active");
-    if (shu1_physical_controls_start() != ESP_OK) ESP_LOGE(TAG, "Panel unavailable; thermal supervision remains active");
+    // Evaluate the local controller before starting potentially slow network services.
+    // Never reboot-loop on a faulty sensor. A pending image is left unconfirmed
+    // and heating is inhibited until service/reboot on a rollback-capable loader.
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    esp_ota_img_states_t image_state = ESP_OTA_IMG_UNDEFINED;
+    const esp_err_t state_result = running ? esp_ota_get_state_partition(running,&image_state) : ESP_FAIL;
+    const bool usable = state_result == ESP_ERR_NOT_FOUND ||
+        (state_result == ESP_OK && image_state != ESP_OTA_IMG_INVALID && image_state != ESP_OTA_IMG_ABORTED);
+    const bool pending = state_result == ESP_OK &&
+        (image_state==ESP_OTA_IMG_PENDING_VERIFY || image_state==ESP_OTA_IMG_NEW);
+    const bool services = running && usable && nvs_ready && latch_err==ESP_OK && ntc_err==ESP_OK &&
+        panel_ok && ble_ok && recorder_ok && !shu1_safety_latch_is_inhibited();
+    bool verified = services && shu1_safety_wait_diagnostics(5000);
+    if (pending && verified)
+        verified = shu1_safety_healthy() && esp_ota_mark_app_valid_cancel_rollback()==ESP_OK;
+    if (!services || (pending && !verified)) shu1_safety_latch_inhibit();
+    shu1_safety_set_boot_verified(verified);
+    shu1_control_boot_pending(false);
+    if (!verified) ESP_LOGW(TAG,"Local self-test incomplete. Pending OTA cannot be accepted.");
 
     ret = shu1_wifi_start();
     if (ret != ESP_OK) {
@@ -118,15 +138,8 @@ void app_main(void) {
     } else {
         if (shu1_api_server_start() != ESP_OK) ESP_LOGE(TAG, "REST unavailable");
         if (shu1_moonraker_start() != ESP_OK) ESP_LOGE(TAG, "Moonraker unavailable");
-        if (shu1_fluid_start() != ESP_OK) ESP_LOGW(TAG, "Fluid provider unavailable");
+        if (shu1_fluid_start() != ESP_OK) ESP_LOGW(TAG, "FluidU1 provider unavailable");
     }
 
-    // The watched safety loop already completed a pass before services started.
-    // Rollback also requires a compatible bootloader actually installed on the PCB.
-    ret = nvs_ready && ntc_err == ESP_OK && !shu1_safety_latch_is_inhibited()
-        ? esp_ota_mark_app_valid_cancel_rollback() : ESP_ERR_INVALID_STATE;
-    if (ret != ESP_OK) {
-        ESP_LOGW(TAG, "could not mark OTA image valid: %s", esp_err_to_name(ret));
-    }
     ESP_LOGI(TAG, "boot complete");
 }

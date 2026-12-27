@@ -15,7 +15,7 @@
  * fan driver uses this checked stock configuration.
  *
  * Safety policy:
- * - Normal heater output remains build-disabled in the public defaults.
+ * - Defaults build the SSR, fan and buttons. Boot starts with heat OFF.
  * - Runtime safety checks and the Output Safety Latch still guard heating.
  * - GPIO7 is the zero-cross detector net and must not be configured as a
  *   generic button.

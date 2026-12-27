@@ -37,12 +37,12 @@ fun HistoryScreen(history: TemperatureHistory, snapshot: HeaterSnapshot, recordi
     val scope = rememberCoroutineScope()
     var points by remember(snapshot.deviceId) { mutableStateOf(emptyList<TemperaturePoint>()) }
     var gaps by remember(snapshot.deviceId) { mutableStateOf(emptyList<HistoryGap>()) }
-    var hours by remember { mutableStateOf(2) }
+    var hours by remember { mutableIntStateOf(2) }
     var highlighted by remember(snapshot.deviceId,hours) { mutableStateOf<LongRange?>(null) }
-    var latestRecovery by remember(snapshot.deviceId) { mutableStateOf(0L) }
+    var latestRecovery by remember(snapshot.deviceId) { mutableLongStateOf(0L) }
     var status by remember { mutableStateOf("") }
     var exporting by remember { mutableStateOf(false) }
-    var eventLimit by remember(snapshot.deviceId) { mutableStateOf(100) }
+    var eventLimit by remember(snapshot.deviceId) { mutableIntStateOf(100) }
     var events by remember(snapshot.deviceId) { mutableStateOf(emptyList<com.alphastudio.snapheateru1.data.RecordedEvent>()) }
     // Capture identity before the document picker; never export a newly selected heater.
     var exportDevice by rememberSaveable { mutableStateOf("") }

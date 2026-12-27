@@ -21,6 +21,11 @@ static SemaphoreHandle_t g_state_mutex;
 static uint32_t g_command_epoch;
 static SemaphoreHandle_t g_policy_mutex;
 static bool g_maintenance;
+static bool g_boot_pending;
+void shu1_control_boot_pending(bool pending) {
+    SHU1_CONTROL_GUARD(guard);
+    g_boot_pending = pending;
+}
 
 shu1_control_guard_t shu1_control_guard_begin(void) {
     configASSERT(g_policy_mutex);
@@ -42,7 +47,7 @@ bool shu1_control_outputs_busy(void) {
     return busy || shu1_fan_triac_is_active();
 }
 bool shu1_control_start_allowed(void) {
-    return !g_maintenance && !shu1_safety_latch_is_set() &&
+    return !g_boot_pending && !g_maintenance && !shu1_safety_latch_is_set() &&
            !shu1_safety_latch_is_inhibited();
 }
 bool shu1_control_schedule_allowed(void) {
@@ -52,48 +57,72 @@ bool shu1_control_schedule_allowed(void) {
            (owner.owner == SHU1_CONTROL_LOCAL_JOB ||
             (owner.lease_active && !shu1_control_lease_expired()));
 }
+// Caller holds the policy guard. Inspect the live fields without placing the
+// runtime or history on the caller's stack. No flash or network operations.
+static bool maintenance_cold(void) {
+    if (g_boot_pending || (CONFIG_SHU1_ENABLE_FAN_TRIAC_CONTROL && !shu1_fan_triac_zero_cross_stats().signal_present) ||
+        shu1_safety_latch_is_set() || shu1_safety_latch_is_inhibited() ||
+        shu1_control_outputs_busy()) return false;
+    const int64_t now = esp_timer_get_time()/1000;
+    xSemaphoreTake(g_state_mutex, portMAX_DELAY);
+    const shu1_settings_t *s = &g_state.settings;
+    const shu1_runtime_t *r = &g_state.runtime;
+    const bool ready = !s->work_on && !s->user_paused && !s->scheduled_preheat_enabled &&
+        !s->preheat_running && !s->drying_running && !s->dryout_running && !s->health_test_running &&
+        !s->keep_warm_active && !s->pickup_active && s->tempering_phase != SHU1_TEMPERING_ACTIVE &&
+        r->last_sensor_ms > 0 && now >= r->last_sensor_ms && now-r->last_sensor_ms <= 1500 &&
+        r->ota_cold_since_ms > 0 && r->last_sensor_ms-r->ota_cold_since_ms >= 5000 &&
+        r->chamber_sensor_status == SHU1_SENSOR_OK && r->ptc_sensor_status == SHU1_SENSOR_OK &&
+        shu1_safety_temperature(r->chamber_instant_temp_c,shu1_ntc_get_offset_c(0)) < 30.0f &&
+        shu1_safety_temperature(r->ptc_instant_temp_c,shu1_ntc_get_offset_c(1)) < 30.0f &&
+        shu1_safety_temperature(r->chamber_temp_c,shu1_ntc_get_offset_c(0)) < 30.0f &&
+        shu1_safety_temperature(r->ptc_temp_c,shu1_ntc_get_offset_c(1)) < 30.0f;
+    xSemaphoreGive(g_state_mutex);
+    return ready;
+}
+bool shu1_control_maintenance_ready(void) { return !g_maintenance && maintenance_cold(); }
 bool shu1_control_maintenance_begin(void) {
-    // OTA keeps its stricter cold-sensor requirements below.
-    shu1_settings_t st = shu1_state_get_settings();
-    if (g_maintenance || st.work_on || st.scheduled_preheat_enabled ||
-        st.preheat_running || st.drying_running || st.dryout_running ||
-        st.health_test_running || st.keep_warm_active || st.pickup_active ||
-        shu1_control_outputs_busy() || shu1_safety_latch_is_set()) return false;
-    shu1_runtime_t rt = shu1_state_get_runtime();
-    int64_t age = esp_timer_get_time() / 1000 - rt.last_sensor_ms;
-    if (rt.last_sensor_ms <= 0 || age < 0 || age > 1500 ||
-        rt.chamber_sensor_status != SHU1_SENSOR_OK || rt.ptc_sensor_status != SHU1_SENSOR_OK ||
-        !isfinite(rt.chamber_instant_temp_c) || !isfinite(rt.ptc_instant_temp_c) ||
-        rt.chamber_instant_temp_c >= 30.0f || rt.ptc_instant_temp_c >= 30.0f)
-        return false;
+    if (!shu1_control_maintenance_ready()) return false;
     g_maintenance = true;
     return true;
+}
+bool shu1_control_maintenance_still_safe(void) {
+    SHU1_CONTROL_GUARD(guard);
+    return g_maintenance && maintenance_cold();
 }
 void shu1_control_maintenance_end(void) { g_maintenance = false; }
 bool shu1_control_checkpoint_begin(void) {
     // Small settings checkpoints, NOT OTA: allow a warm room, but no heat,
     // scheduled/paused work, active blower/purge, fault or stale sensors.
-    shu1_runtime_t rt=shu1_state_get_runtime();
-    int64_t age=esp_timer_get_time()/1000-rt.last_sensor_ms;
-    if (shu1_safety_latch_is_set() || shu1_safety_latch_is_inhibited() ||
-        rt.last_sensor_ms<=0 || age<0 || age>1500 ||
-        rt.chamber_sensor_status!=SHU1_SENSOR_OK || rt.ptc_sensor_status!=SHU1_SENSOR_OK ||
-        !(shu1_safety_temperature(rt.chamber_instant_temp_c,shu1_ntc_get_offset_c(0))<45.0f) ||
-        !(shu1_safety_temperature(rt.ptc_instant_temp_c,shu1_ntc_get_offset_c(1))<45.0f)) return false;
-    return shu1_control_network_setup_begin();
+    if (shu1_safety_latch_is_set() || shu1_safety_latch_is_inhibited()) return false;
+    xSemaphoreTake(g_state_mutex, portMAX_DELAY);
+    const shu1_runtime_t *r=&g_state.runtime;
+    int64_t age=esp_timer_get_time()/1000-r->last_sensor_ms;
+    bool ready=r->last_sensor_ms>0 && age>=0 && age<=1500 &&
+        r->chamber_sensor_status==SHU1_SENSOR_OK && r->ptc_sensor_status==SHU1_SENSOR_OK &&
+        shu1_safety_temperature(r->chamber_instant_temp_c,shu1_ntc_get_offset_c(0))<45.0f &&
+        shu1_safety_temperature(r->ptc_instant_temp_c,shu1_ntc_get_offset_c(1))<45.0f;
+    xSemaphoreGive(g_state_mutex);
+    return ready && shu1_control_network_setup_begin();
 }
 bool shu1_control_network_setup_begin(void) {
-    // Networking cannot change an active task; the thermal loop keeps running.
-    // Unlike OTA, Wi-Fi setup does not require a room colder than 30 C.
-    shu1_settings_t st = shu1_state_get_settings();
-    if (g_maintenance || st.work_on || st.scheduled_preheat_enabled ||
-        st.preheat_running || st.drying_running || st.dryout_running ||
-        st.health_test_running || st.keep_warm_active || st.pickup_active ||
-        shu1_control_outputs_busy()) return false;
+    // Network setup and small checkpoints only need an idle controller.
+    if (g_boot_pending || g_maintenance || shu1_control_outputs_busy()) return false;
+    xSemaphoreTake(g_state_mutex, portMAX_DELAY);
+    const shu1_settings_t *s = &g_state.settings;
+    const bool busy = s->work_on || s->user_paused || s->scheduled_preheat_enabled ||
+        s->preheat_running || s->drying_running || s->dryout_running ||
+        s->health_test_running || s->keep_warm_active || s->pickup_active ||
+        s->tempering_phase == SHU1_TEMPERING_ACTIVE;
+    xSemaphoreGive(g_state_mutex);
+    if (busy) return false;
     g_maintenance = true;
     return true;
 }
 void shu1_settings_stop(shu1_settings_t *st) {
+    st->fluid_job = false;
+    st->pause_seen_start_ms = 0;
+    ++st->job_id;
     st->user_paused = false;
     st->user_pause_started_ms = 0;
     st->work_on = false;
@@ -116,8 +145,47 @@ void shu1_virtual_door_ack(int64_t detected_ms) {
     shu1_settings_t st = shu1_state_get_settings();
     if (detected_ms > 0 && st.virtual_door_detected_ms == detected_ms && st.virtual_door_open_pending) {
         st.virtual_door_open_pending = false;
-        shu1_state_update_settings_command(&st);
+        shu1_state_update_settings(&st); // under policy guard, no change to job or authorization
     }
+}
+
+// Short, field-specific updates. A panel event must never restore stale GPIO or sensor data.
+void shu1_state_outputs(bool heater, bool fan, bool update_fan) {
+    xSemaphoreTake(g_state_mutex, portMAX_DELAY);
+    g_state.runtime.heater_output_on = heater;
+    if (update_fan) g_state.runtime.fan_output_on = fan;
+    xSemaphoreGive(g_state_mutex);
+}
+
+void shu1_panel_button(int id) {
+    xSemaphoreTake(g_state_mutex, portMAX_DELAY);
+    g_state.runtime.physical_last_button = id;
+    g_state.runtime.physical_last_button_ms = esp_timer_get_time()/1000;
+    xSemaphoreGive(g_state_mutex);
+}
+
+void shu1_panel_notify(int level, const char *code, const char *message) {
+    xSemaphoreTake(g_state_mutex, portMAX_DELAY);
+    shu1_runtime_t *r = &g_state.runtime;
+    r->notification_level = level;
+    snprintf(r->notification_code, sizeof(r->notification_code), "%s", code);
+    snprintf(r->notification_message, sizeof(r->notification_message), "%s", message);
+    r->notification_ms = esp_timer_get_time()/1000;
+    xSemaphoreGive(g_state_mutex);
+}
+
+shu1_panel_status_t shu1_panel_status(void) {
+    xSemaphoreTake(g_state_mutex, portMAX_DELAY);
+    const shu1_settings_t *s = &g_state.settings;
+    shu1_panel_status_t view = {
+        .active = s->work_on || s->preheat_running || s->drying_running || s->dryout_running ||
+                  s->health_test_running || s->keep_warm_active || s->pickup_active,
+        .pending = s->scheduled_preheat_enabled || s->user_paused,
+        .mode = s->work_mode, .fan = g_state.runtime.fan_output_on,
+        .notification = g_state.runtime.notification_level, .fault = g_state.runtime.heater_fault
+    };
+    xSemaphoreGive(g_state_mutex);
+    return view;
 }
 
 void shu1_state_init(void) {
@@ -303,9 +371,6 @@ void shu1_state_init(void) {
     strcpy(g_state.runtime.notification_code, "boot");
     strcpy(g_state.runtime.notification_message, "SnapHeater U1 booted");
     g_state.runtime.notification_ms = 0;
-    g_state.runtime.history_head = 0;
-    g_state.runtime.history_count = 0;
-    g_state.runtime.history_last_sample_ms = 0;
     g_state.runtime.incident_report_seq = 0;
     strcpy(g_state.runtime.incident_summary, "No incident report captured");
     g_state.runtime.output_safety_latch_ready = false;
@@ -409,8 +474,15 @@ void shu1_state_update_settings(const shu1_settings_t *settings) {
 void shu1_state_update_settings_command(const shu1_settings_t *settings) {
     if (!settings) return;
     xSemaphoreTake(g_state_mutex, portMAX_DELAY);
+    const uint32_t prev_job = g_state.settings.job_id;
+    const bool previously_on = g_state.settings.work_on;
     g_state.settings = *settings;
     shu1_settings_limit_targets(&g_state.settings);
+    if (!settings->work_on ||
+        settings->job_id != prev_job || !previously_on) {
+        g_state.settings.printer_invalidations = g_state.printer.invalidations;
+        if (!settings->work_on) g_state.settings.fluid_job = false;
+    }
     ++g_command_epoch;
     if (g_command_epoch == 0) ++g_command_epoch;
     xSemaphoreGive(g_state_mutex);
@@ -448,7 +520,20 @@ void shu1_state_update_runtime(const shu1_runtime_t *runtime) {
 void shu1_state_update_printer(const shu1_printer_state_t *printer) {
     if (!printer) return;
     xSemaphoreTake(g_state_mutex, portMAX_DELAY);
+    const shu1_printer_state_t *old = &g_state.printer;
+    const bool active = !strcmp(old->normalized_state,"printing") || !strcmp(old->normalized_state,"paused");
+    const bool ongoing = !strcmp(printer->normalized_state,"printing") || !strcmp(printer->normalized_state,"paused");
+    const bool terminal = strcmp(printer->normalized_state,"idle") && !ongoing &&
+                          strcmp(printer->normalized_state,"complete");
+    const bool lost = !printer->moonraker_connected || !printer->klippy_ready ||
+                      !printer->subscribed || strcmp(printer->webhooks_state,"ready");
+    const bool replaced = (active && !strcmp(printer->normalized_state,"idle")) ||
+        (!strcmp(old->normalized_state,"complete") && ongoing) ||
+        (active && old->filename[0] && printer->filename[0] && strcmp(old->filename,printer->filename)) ||
+        (active && ongoing && old->total_duration_sec > printer->total_duration_sec + 1.0f);
+    uint32_t generation = old->invalidations + (terminal || lost || replaced);
     g_state.printer = *printer;
+    g_state.printer.invalidations = generation;
     // Only a complete Moonraker control snapshot renews validity.
     xSemaphoreGive(g_state_mutex);
 }

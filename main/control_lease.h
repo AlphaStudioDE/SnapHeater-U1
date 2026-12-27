@@ -42,9 +42,10 @@ shu1_control_result_t shu1_control_authorize(shu1_control_source_t source,
                                              uint32_t expected_revision);
 bool shu1_control_lease_heartbeat_for(shu1_control_source_t source,
                                       const char *lease_id);
+shu1_control_result_t shu1_control_preference(uint32_t expected_revision);
 void shu1_control_release_any(void);
 bool shu1_control_lease_expired(void);
-// Used only under the policy guard. Never convert Fluid into a local job.
+// Used only under the policy guard. Never convert FluidU1 into a local job.
 void shu1_fluid_deadline_set(int64_t deadline_us);
 bool shu1_fluid_deadline_expired(int64_t now_us);
 void shu1_control_snapshot(shu1_control_snapshot_t *out);

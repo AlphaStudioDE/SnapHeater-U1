@@ -95,40 +95,20 @@ static esp_err_t configure_input(int gpio) {
 }
 
 static void set_notification(int level, const char *code, const char *message) {
-    shu1_runtime_t rt = shu1_state_get_runtime();
-    rt.notification_level = level;
-    snprintf(rt.notification_code, sizeof(rt.notification_code), "%s", code ? code : "physical_control");
-    snprintf(rt.notification_message, sizeof(rt.notification_message), "%s", message ? message : "Physical control event");
-    rt.notification_ms = esp_timer_get_time() / 1000;
-    shu1_state_update_runtime(&rt);
+    shu1_panel_notify(level, code, message);
 }
 
 static void stop_all_user_cycles(bool emergency) {
+    // Caller holds the same guard as the sole ON writer. Cut only the SSR.
+    shu1_heater_cut_power();
     shu1_settings_t st = shu1_state_get_settings();
-    st.work_on = false;
-    st.drying_running = false;
-    st.preheat_running = false;
-    st.dryout_running = false;
-    st.health_test_running = false;
-    st.scheduled_preheat_enabled = false;
-    st.keep_warm_active = false;
-    st.pickup_active = false;
-    st.tempering_phase = SHU1_TEMPERING_IDLE;
-    st.preheat_phase = SHU1_PREHEAT_IDLE;
-    st.heat_soak_phase = SHU1_HEAT_SOAK_IDLE;
-    st.health_test_phase = SHU1_HEALTH_IDLE;
-    st.session_started_ms = 0;
-    if (emergency) st.output_safety_latch_armed = false;
+    shu1_settings_stop(&st);
     shu1_state_update_settings_command(&st);
+    shu1_control_release_any();
     shu1_safety_wake();
-    if (emergency) {
-        shu1_safety_wake();
-        set_notification(SHU1_NOTIFY_ACTION, "physical_emergency_off", "Physical long-press OFF: heater and fan forced off");
-        shu1_event_log_add("warn", "physical_emergency_off", "physical OFF long press forced all outputs off");
-    } else {
-        // Normal OFF stops heating intent. The safety/control loop may keep fan post-run if configured.
-        set_notification(SHU1_NOTIFY_INFO, "physical_safe_off", "Physical OFF: chamber heating cycles stopped");
-        shu1_event_log_add("info", "physical_safe_off", "physical OFF button stopped user cycles");
+    if (!emergency) {
+        set_notification(SHU1_NOTIFY_INFO, "physical_safe_off", "Heating stopped, cooling may continue");
+        shu1_event_log_add("info", "physical_safe_off", "physical OFF stopped user cycles");
     }
 }
 
@@ -168,6 +148,7 @@ static void start_dry_mode(void) {
     st.scheduled_preheat_start_ms = 0;
     st.work_mode = SHU1_MODE_DRYING;
     st.drying_running = true;
+    st.target_temp_c = st.drying_mode == SHU1_DRYING_CUSTOM ? st.custom_temp_c : 55;
     int hours = st.drying_mode == SHU1_DRYING_CUSTOM ? st.custom_timer_h : 12;
     if (hours < 1) hours = 1;
     if (hours > 12) hours = 12;
@@ -230,17 +211,10 @@ static void acknowledge_notifications(void) {
 static void handle_button_event(shu1_button_t *btn, bool long_press) {
     if (!btn) return;
     SHU1_CONTROL_GUARD(policy_guard);
-    ESP_LOGI(TAG, "button %s %s", btn->name, long_press ? "long" : "short");
-    shu1_runtime_t rt = shu1_state_get_runtime();
-    rt.physical_last_button = btn->id;
-    shu1_state_update_runtime(&rt);
-    // Any physical action wins over a remote lease. OFF remains unconditional;
-    // a following local start claims a fresh physical session below.
-    shu1_control_release_any();
-
+    // Record telemetry only after dispatch. A long press does not need a state snapshot.
     if (long_press) {
-        bool was_latched = shu1_safety_latch_is_set();
         stop_all_user_cycles(true);
+        bool was_latched = shu1_safety_latch_is_set();
         if (btn->id == SHU1_PHYS_BTN_POWER && was_latched) {
             shu1_safety_latch_request_clear();
             set_notification(SHU1_NOTIFY_ACTION, "physical_fault_clear_requested",
@@ -250,37 +224,36 @@ static void handle_button_event(shu1_button_t *btn, bool long_press) {
             set_notification(SHU1_NOTIFY_ACTION, "physical_panic_latched",
                              "Physical long press latched per-boot panic-off; explicit safe clear required");
         }
+        shu1_panel_button(btn->id);
         return;
     }
 
+    const shu1_panel_status_t view = shu1_panel_status();
     switch (btn->id) {
         case SHU1_PHYS_BTN_POWER: {
-            shu1_settings_t st = shu1_state_get_settings();
-            if (st.work_on) stop_all_user_cycles(false);
-            else if (st.work_mode == SHU1_MODE_AUTO) start_auto_mode();
-            else if (st.work_mode == SHU1_MODE_DRYING) start_dry_mode();
+            if (view.active || view.pending) stop_all_user_cycles(false);
+            else if (view.mode == SHU1_MODE_AUTO) start_auto_mode();
+            else if (view.mode == SHU1_MODE_DRYING) start_dry_mode();
             else start_manual_mode();
             break;
         }
         case SHU1_PHYS_BTN_AUTO:
-            if (shu1_state_get_settings().work_on &&
-                shu1_state_get_settings().work_mode == SHU1_MODE_AUTO) stop_all_user_cycles(false);
+            if (view.active && view.mode == SHU1_MODE_AUTO) stop_all_user_cycles(false);
             else start_auto_mode();
             break;
         case SHU1_PHYS_BTN_ON:
-            if (shu1_state_get_settings().work_on &&
-                shu1_state_get_settings().work_mode == SHU1_MODE_POWER_ON) stop_all_user_cycles(false);
+            if (view.active && view.mode == SHU1_MODE_POWER_ON) stop_all_user_cycles(false);
             else start_manual_mode();
             break;
         case SHU1_PHYS_BTN_DRY:
-            if (shu1_state_get_settings().work_on &&
-                shu1_state_get_settings().work_mode == SHU1_MODE_DRYING) stop_all_user_cycles(false);
+            if (view.active && view.mode == SHU1_MODE_DRYING) stop_all_user_cycles(false);
             else start_dry_mode();
             break;
         default:
             acknowledge_notifications();
             break;
     }
+    shu1_panel_button(btn->id);
 }
 
 static bool fault_is_serious(shu1_heater_fault_t f) {
@@ -292,19 +265,17 @@ static void update_indicator_leds(void) {
     const bool slow = ((now_ms / 700) % 2) == 0;
     const bool fast = ((now_ms / 200) % 2) == 0;
 
-    shu1_settings_t st = shu1_state_get_settings();
-    shu1_runtime_t rt = shu1_state_get_runtime();
+    const shu1_panel_status_t view = shu1_panel_status();
+    bool fault = fault_is_serious(view.fault) || view.notification >= SHU1_NOTIFY_CRITICAL;
+    bool active = view.active;
 
-    bool fault = fault_is_serious(rt.heater_fault) || rt.notification_level >= SHU1_NOTIFY_CRITICAL;
-    bool active = st.work_on || st.preheat_running || st.drying_running || st.dryout_running || st.health_test_running || st.keep_warm_active || st.pickup_active;
-
-    bool auto_led = (st.work_mode == SHU1_MODE_AUTO) && active;
-    bool on_led = active && st.work_mode != SHU1_MODE_AUTO && st.work_mode != SHU1_MODE_DRYING;
-    bool dry_led = active && st.work_mode == SHU1_MODE_DRYING;
+    bool auto_led = (view.mode == SHU1_MODE_AUTO) && active;
+    bool on_led = active && view.mode != SHU1_MODE_AUTO && view.mode != SHU1_MODE_DRYING;
+    bool dry_led = active && view.mode == SHU1_MODE_DRYING;
 
     // Error LED: fast blink on critical/fault, slow blink on warnings/pending notifications.
-    gpio_write_if_valid(CONFIG_SHU1_LED_AUTO_GPIO, auto_led ? true : ((st.work_mode == SHU1_MODE_AUTO) ? slow : false));
-    gpio_write_if_valid(CONFIG_SHU1_LED_ON_GPIO, on_led ? true : (rt.fan_output_on ? slow : false));
+    gpio_write_if_valid(CONFIG_SHU1_LED_AUTO_GPIO, auto_led ? true : ((view.mode == SHU1_MODE_AUTO) ? slow : false));
+    gpio_write_if_valid(CONFIG_SHU1_LED_ON_GPIO, on_led ? true : (view.fan ? slow : false));
     gpio_write_if_valid(CONFIG_SHU1_LED_DRY_GPIO, dry_led);
     if (CONFIG_SHU1_ENABLE_POWER_LED)
         gpio_write_if_valid(CONFIG_SHU1_LED_POWER_GPIO, fault ? fast : true);
@@ -389,15 +360,16 @@ esp_err_t shu1_physical_controls_start(void) {
 #else
     ESP_LOGW(TAG, "physical controls enabled; button/LED pins must be verified on the real Panda Breath PCB");
 
-    configure_output(CONFIG_SHU1_LED_AUTO_GPIO);
-    configure_output(CONFIG_SHU1_LED_ON_GPIO);
-    configure_output(CONFIG_SHU1_LED_DRY_GPIO);
-    if (CONFIG_SHU1_ENABLE_POWER_LED) configure_output(CONFIG_SHU1_LED_POWER_GPIO);
+    if (configure_output(CONFIG_SHU1_LED_AUTO_GPIO)!=ESP_OK ||
+        configure_output(CONFIG_SHU1_LED_ON_GPIO)!=ESP_OK ||
+        configure_output(CONFIG_SHU1_LED_DRY_GPIO)!=ESP_OK ||
+        (CONFIG_SHU1_ENABLE_POWER_LED && configure_output(CONFIG_SHU1_LED_POWER_GPIO)!=ESP_OK))
+        return ESP_FAIL;
 
     for (size_t i = 0; i < sizeof(g_buttons) / sizeof(g_buttons[0]); ++i) {
         if (valid_gpio(g_buttons[i].gpio)) {
             g_buttons[i].enabled = true;
-            configure_input(g_buttons[i].gpio);
+            if (configure_input(g_buttons[i].gpio)!=ESP_OK) return ESP_FAIL;
             bool raw_pressed = raw_to_pressed(gpio_get_level((gpio_num_t)g_buttons[i].gpio));
             g_buttons[i].raw_pressed_last = raw_pressed;
             g_buttons[i].stable_pressed = raw_pressed;

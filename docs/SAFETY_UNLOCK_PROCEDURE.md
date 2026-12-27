@@ -18,8 +18,7 @@ the normal control policy, with all interlocks intact.
 
 ## Qualification gates
 
-1. Compile and run [offline tests](TESTING.md) with outputs disabled for the
-   initial firmware build. Compilation alone does not qualify hardware.
+1. Run [offline tests](TESTING.md) without a connected device. The default build includes physical output support. Use an isolated fixture with unpowered actuators for initial qualification.
 2. Independently verify the exact board revision, output polarity, sensor
    readings, thermal protection and safe recovery procedure.
 3. Qualify fan/ZC behavior and physical airflow using appropriate isolated

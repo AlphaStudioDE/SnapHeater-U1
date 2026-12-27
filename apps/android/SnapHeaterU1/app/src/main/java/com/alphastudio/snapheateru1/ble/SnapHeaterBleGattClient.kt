@@ -38,18 +38,17 @@ class SnapHeaterBleException(message: String) : Exception(message)
 class SnapHeaterBleGattClient(
     private val context: Context,
     private val address: String,
+    private val expectedDevice: String = "",
 ) {
     private val unlockPayload = """{"unlock":"123456"}"""
     companion object {
         private val deviceLocks=java.util.concurrent.ConcurrentHashMap<String,StopPriorityGate>()
         private val eventReads=java.util.concurrent.ConcurrentHashMap<String,kotlinx.coroutines.Job>()
     }
-    suspend fun readEvents(): String = advisoryRead { session -> session.readString(SnapHeaterBleContract.EventsCharacteristicUuid) }
+    suspend fun readEvents(): String = advisoryRead { session -> session.pages(5) }
     suspend fun readHistory(after: Long): String = advisoryRead { session ->
         require(after in 0..4294967295L)
-        val bytes=ByteArray(4) { index -> (after shr (8*index)).toByte() }
-        session.writeBytes(SnapHeaterBleContract.HistoryCharacteristicUuid,bytes)
-        session.readString(SnapHeaterBleContract.HistoryCharacteristicUuid)
+        session.pages(4,after)
     }
     private suspend fun advisoryRead(block: suspend (GattSession)->String): String = coroutineScope {
         val key=address.uppercase()
@@ -66,7 +65,7 @@ class SnapHeaterBleGattClient(
         eventReads[address.uppercase()]?.cancel()
         return withConnectedSession { session ->
         delay(350L)
-        session.readString(SnapHeaterBleContract.StatusCharacteristicUuid)
+        session.pages(1)
         }
     }
 
@@ -78,11 +77,11 @@ class SnapHeaterBleGattClient(
             (json.has("work_on") && json.opt("work_on") == false)
         return withConnectedSession(stop) { session ->
         delay(350L)
-        session.writeString(SnapHeaterBleContract.ControlCharacteristicUuid, unlockPayload)
+        session.command(unlockPayload)
+        session.command(if (stop && json.optBoolean("safe_stop") && !json.optBoolean("emergency_stop"))
+            """{"safe_stop":true}""" else payload)
         delay(150L)
-        session.writeString(SnapHeaterBleContract.ControlCharacteristicUuid, payload)
-        delay(150L)
-        session.readString(SnapHeaterBleContract.StatusCharacteristicUuid)
+        session.pages(1)
         }
     }
 
@@ -98,22 +97,16 @@ class SnapHeaterBleGattClient(
         val device = runCatching { adapter.getRemoteDevice(address) }
             .getOrElse { throw SnapHeaterBleException("Invalid BLE address") }
 
-        removeSystemBondIfPresent(device)
         val session = withTimeout(12000L) { connect(device) }
         return try {
+            if (expectedDevice.isNotEmpty()) {
+                val summary = org.json.JSONObject(session.readString(SnapHeaterBleContract.StatusCharacteristicUuid))
+                com.alphastudio.snapheateru1.data.requireDevice(summary, expectedDevice)
+            }
             block(session)
         } finally {
             session.close()
         }
-    }
-
-    @SuppressLint("MissingPermission")
-    private suspend fun removeSystemBondIfPresent(device: BluetoothDevice) {
-        if (device.bondState == BluetoothDevice.BOND_NONE) return
-        runCatching {
-            device.javaClass.getMethod("removeBond").invoke(device)
-        }
-        delay(900L)
     }
 
     @SuppressLint("MissingPermission")
@@ -147,11 +140,7 @@ class SnapHeaterBleGattClient(
             runCatching { gattRef?.close() }
         }
 
-        gattRef = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-        } else {
-            device.connectGatt(context, false, callback)
-        }
+        gattRef = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
 
         handler.postDelayed({ fail("BLE connection timed out") }, 12000L)
     }
@@ -162,8 +151,33 @@ class GattSession(
     private val service: BluetoothGattService,
     private val callback: SessionCallback,
 ) {
+    private fun transferId() = kotlin.random.Random.nextInt(1, 65536)
+
+    suspend fun pages(kind: Int, after: Long = 0): String = withTimeout(30000L) {
+        val read = BleFrames.Read(kind, transferId(), after)
+        val uuid = SnapHeaterBleContract.PagesCharacteristicUuid
+        var result: String?
+        do {
+            writeBytes(uuid, read.request())
+            result = read.accept(readBytes(uuid))
+        } while (result == null)
+        result
+    }
+
+    suspend fun command(payload: String) {
+        val bytes = payload.toByteArray(StandardCharsets.UTF_8)
+        if (bytes.size <= minOf(512, callback.mtu - 3)) {
+            writeBytes(SnapHeaterBleContract.ControlCharacteristicUuid,bytes)
+        } else {
+            for (frame in BleFrames.command(bytes, callback.mtu, transferId()))
+                writeBytes(SnapHeaterBleContract.PagesCharacteristicUuid,frame)
+        }
+    }
+
+    suspend fun readString(uuid: UUID): String = readBytes(uuid).decodeToString(throwOnInvalidSequence = true)
+
     @SuppressLint("MissingPermission")
-    suspend fun readString(uuid: UUID): String = withTimeout(8000L) {
+    private suspend fun readBytes(uuid: UUID): ByteArray = withTimeout(8000L) {
         suspendCancellableCoroutine { continuation ->
             val characteristic = service.getCharacteristic(uuid)
                 ?: run {
@@ -183,6 +197,7 @@ class GattSession(
 
     @SuppressLint("MissingPermission")
     suspend fun writeBytes(uuid: UUID, bytes: ByteArray): Unit = withTimeout(8000L) {
+        require(bytes.size in 1..minOf(512, callback.mtu-3))
         suspendCancellableCoroutine { continuation ->
             val characteristic = service.getCharacteristic(uuid)
                 ?: run {
@@ -212,7 +227,7 @@ class GattSession(
 
 data class PendingRead(
     val uuid: UUID,
-    val continuation: Continuation<String>,
+    val continuation: Continuation<ByteArray>,
 )
 
 data class PendingWrite(
@@ -224,11 +239,15 @@ class SessionCallback(
     private val onConnected: (BluetoothGatt, BluetoothGattService) -> Unit,
     private val onConnectFailed: (String) -> Unit,
 ) : BluetoothGattCallback() {
-    var pendingRead: PendingRead? = null
-    var pendingWrite: PendingWrite? = null
+    @Volatile var mtu = 23
+    @Volatile var pendingRead: PendingRead? = null
+    @Volatile var pendingWrite: PendingWrite? = null
 
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-        if (status != BluetoothGatt.GATT_SUCCESS) {
+        if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
+            val failure = SnapHeaterBleException("BLE disconnected: $status")
+            pendingRead?.let { pendingRead = null; it.continuation.resumeWithException(failure) }
+            pendingWrite?.let { pendingWrite = null; it.continuation.resumeWithException(failure) }
             onConnectFailed("BLE connection failed: $status")
             return
         }
@@ -239,12 +258,11 @@ class SessionCallback(
                 val started = try { gatt.discoverServices() } catch (_: SecurityException) { false }
                 if (!started) onConnectFailed("BLE service discovery could not start")
             }
-        } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-            onConnectFailed("BLE device disconnected")
         }
     }
 
     override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+        if (status == BluetoothGatt.GATT_SUCCESS && mtu >= 23) this.mtu = mtu
         @SuppressLint("MissingPermission")
         val started = gatt.discoverServices()
         if (!started) onConnectFailed("BLE service discovery could not start after MTU")
@@ -293,7 +311,7 @@ class SessionCallback(
         if (pending.uuid != uuid) return
         pendingRead = null
         if (status == BluetoothGatt.GATT_SUCCESS && value != null) {
-            pending.continuation.resume(String(value, StandardCharsets.UTF_8))
+            pending.continuation.resume(value.copyOf())
         } else {
             pending.continuation.resumeWithException(SnapHeaterBleException("BLE read failed: $status"))
         }

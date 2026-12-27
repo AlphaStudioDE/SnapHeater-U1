@@ -33,7 +33,16 @@ SCENARIOS=("chamber_open", "ptc_short", "nan_with_ok_status", "adc_read_error",
            "foldback_override_cannot_raise_board_limit", "chamber_only_freeze_continuous_on",
            "ptc_only_freeze_continuous_on", "dual_freeze_partial_recovery_keeps_deadline",
            "bangbang_boundaries_and_off", "airflow_advisory_survives_foldback_cycles",
-           "fluid_lease_expires_without_network_worker")
+           "fluid_lease_expires_without_network_worker",
+           "auto_cancel_no_restart","klipper_shutdown_no_restart","pause_hold_disabled",
+           "ack_then_complete","complete_control","purge_instant_leads_average","rebound_after_release",
+           "fluid_preference_prevents_takeover","fluid_owner_change_stops","inconsistent_drying_target",
+           "cancel_and_reconnect_between_ticks","true_pause_hold","complete_then_ack",
+           "ota_negative_offset","invalid_samples_fail_diagnostics","reject_50ms_zc",
+           "zc_cadence_loss_latches","pla_warning_edges","valid_60hz",
+           "auto_replaced_filename","auto_replaced_duration","complete_off_then_ack",
+           "new_print_during_tempering","new_print_same_tick_as_ack","auto_error",
+           "pause_lower_two_episodes","dry_40","dry_55","dry_mismatched_preset")
 
 class ControlLoopSimulationTests(unittest.TestCase):
     def test_production_control_loop_scenarios(self):
@@ -48,6 +57,7 @@ class ControlLoopSimulationTests(unittest.TestCase):
             for p in ["tests/control_loop_sim.c","main/app_state.c","main/control_lease.c",
                       "main/safety_latch.c","main/session_journal.c","main/heater.c","main/fan_triac.c","main/profiles.c"]:
                 cmd.append(str(ROOT/p))
+            if os.name!="nt": cmd.extend(["-D_DEFAULT_SOURCE","-include","strings.h","-lm","-pthread"])
             result=subprocess.run(cmd+["-o",str(exe)],capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
             for index,name in enumerate(SCENARIOS):

@@ -188,7 +188,7 @@ fun SettingsScreen(
             ActionLabel(Icons.Outlined.Check, stringResource(R.string.settings_apply))
         }
         Text(statusText, style = MaterialTheme.typography.bodySmall)
-        SettingsCard("Fluid DIY") {
+        SettingsCard("FluidU1") {
             val token=androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
             Text(stringResource(R.string.fluid_pair_help))
             androidx.compose.material3.OutlinedTextField(value=token.value,

@@ -1,8 +1,15 @@
 # Changelog
 
+## SnapHeater U1 1.0.2 local candidate
+
+- Reduced stack use during panel STOP and BLE service operations. Recheck cooling after a temperature rebound.
+- Stop AUTO on invalid print context. Keep FluidU1 deadlines independent of preference writes. Enforce consistent drying targets.
+- Match device identity, confirm OFF, page BLE snapshots and strengthen OTA eligibility and startup diagnostics.
+- See [release notes](docs/RELEASE_1.0.2.md) and [unverified hardware behavior](docs/SAFETY_STATUS.md).
+
 ## SnapHeater U1 1.0.1 experimental testing release
 
-- Pair SnapHeater with the Fluid DIY chamber heater screen from Android settings over LAN. A Fluid-owned job stops if the connection fails or its control lease expires.
+- Pair SnapHeater with the FluidU1 DIY chamber heater screen from Android settings over LAN. A FluidU1-owned job stops if the connection fails or its control lease expires.
 - Review print phases, time at target and measured temperature stability. After reconnecting, select recovered intervals in the temperature chart.
 - Improve passive thermistor identification and preserve Android export context while selecting a file.
 

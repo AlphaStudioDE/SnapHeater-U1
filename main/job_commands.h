@@ -2,6 +2,7 @@
 #include "app_state.h"
 #include "app_config.h"
 #include "cJSON.h"
+#include <string.h>
 
 // OFF is handled by each transport before these helpers. Only a complete,
 // explicit start replaces a job; configuration-only writes never start heating.
@@ -10,6 +11,42 @@ static inline bool shu1_explicit_job_start(const cJSON *root) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "work_on")) &&
         cJSON_IsNumber(mode) && mode->valueint >= SHU1_MODE_AUTO &&
         mode->valueint <= SHU1_MODE_HEALTH_TEST;
+}
+
+// Only these settings can be changed without taking ownership of the job.
+// Scheduling, calibration, session extensions and temperatures are excluded.
+static inline bool shu1_preference_only(const cJSON *root) {
+    static const char *const keys[] = {
+        "virtual_door_detection_enabled","heat_soak_enabled","auto_material_profile_enabled",
+        "material_mismatch_warning_enabled","pla_protection_enabled","pause_hold_enabled",
+        "start_print_warning_enabled","airflow_detection_enabled","temp_history_enabled",
+        "incident_report_enabled","local_only_mode","symbiont_mode_enabled",
+        "symbiont_ventilation_allowed","symbiont_safe_control_enabled","symbiont_policy"
+    };
+    bool field = false;
+    for (const cJSON *item = root->child; item; item = item->next) {
+        const char *k = item->string;
+        if (!k) return false;
+        if (!strcmp(k,"expected_revision") || !strcmp(k,"lease_id") || !strcmp(k,"takeover")) continue;
+        size_t i = 0;
+        while (i < sizeof(keys)/sizeof(*keys) && strcmp(k,keys[i])) ++i;
+        if (i == sizeof(keys)/sizeof(*keys)) return false;
+        field = true;
+    }
+    return field;
+}
+
+static inline bool shu1_job_consistent(const shu1_settings_t *s, const cJSON *root) {
+    if (!s->work_on || s->work_mode != SHU1_MODE_DRYING) return true;
+    if (!s->drying_running || s->drying_end_ms <= 0) return false;
+    const cJSON *set = cJSON_GetObjectItem(root,"set_temp");
+    const cJSON *custom = cJSON_GetObjectItem(root,"custom_temp");
+    const bool manual = s->drying_mode == SHU1_DRYING_CUSTOM;
+    const int target = manual ? s->custom_temp_c : 55;
+    if (target < 40 || target > 55 || s->target_temp_c != target) return false;
+    if (set && (!cJSON_IsNumber(set) || set->valuedouble != target)) return false;
+    if (manual && custom && (!cJSON_IsNumber(custom) || custom->valuedouble != target)) return false;
+    return !shu1_explicit_job_start(root) || (set && (!manual || custom));
 }
 
 static inline void shu1_finish_job_command(shu1_settings_t *s, const cJSON *root, int64_t now_ms) {

@@ -39,10 +39,10 @@ fun ModesScreen(
     // Drafts are local: telemetry polling must not overwrite edits or display
     // an unsubmitted selection as the device's actual mode.
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
-    var target by rememberSaveable { mutableStateOf(snapshot.targetC.coerceIn(30, 55)) }
-    var drying by rememberSaveable { mutableStateOf(snapshot.dryingTimeMin.coerceIn(30, 360)) }
-    var soak by rememberSaveable { mutableStateOf(snapshot.preheatHeatSoakMin.coerceIn(5, 45)) }
-    var temper by rememberSaveable { mutableStateOf(snapshot.temperingDurationMin.coerceIn(10, 180)) }
+    var target by rememberSaveable { mutableIntStateOf(snapshot.targetC.coerceIn(30, 55)) }
+    var drying by rememberSaveable { mutableIntStateOf(snapshot.dryingTimeMin.coerceIn(30, 360)) }
+    var soak by rememberSaveable { mutableIntStateOf(snapshot.preheatHeatSoakMin.coerceIn(5, 45)) }
+    var temper by rememberSaveable { mutableIntStateOf(snapshot.temperingDurationMin.coerceIn(10, 180)) }
     val selected = selectedName?.let { AppMode.valueOf(it) }
     val dryingLimit=snapshot.sessionLimitMin.coerceIn(1,720)
     LaunchedEffect(dryingLimit) { drying=drying.coerceIn(1,dryingLimit) }
@@ -57,7 +57,10 @@ fun ModesScreen(
         if (selected == null) {
             listOf(AppMode.Preheat, AppMode.Drying, AppMode.AutoStandby,
                 AppMode.AutoStandbyTempering, AppMode.ManualHold, AppMode.Tempering).forEach { mode ->
-                Card(onClick = { selectedName = mode.name }, enabled = !mode.requiresPrinter() || printerAllowed,
+                Card(onClick = {
+                    if (mode == AppMode.Drying) target = target.coerceIn(40, 55)
+                    selectedName = mode.name
+                }, enabled = !mode.requiresPrinter() || printerAllowed,
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -75,7 +78,7 @@ fun ModesScreen(
             Card(shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     ValueStepper(stringResource(R.string.dashboard_target), "$target °C",
-                        target > 30, target < 55, { target-- }, { target++ })
+                        target > (if (selected == AppMode.Drying) 40 else 30), target < 55, { target-- }, { target++ })
                     when (selected) {
                         AppMode.Drying -> Column {
                             Text(stringResource(R.string.drying_session_limit, dryingLimit))
@@ -96,7 +99,7 @@ fun ModesScreen(
             if (!heatingAllowed) Text(safetyWarning, color = MaterialTheme.colorScheme.error)
             val modeLabel = stringResource(selected.labelRes())
             Button(
-                enabled = heatingAllowed && (!selected.requiresPrinter() || printerAllowed),
+                enabled = heatingAllowed && (selected != AppMode.Drying || target in 40..55) && (!selected.requiresPrinter() || printerAllowed),
                 onClick = {
                     onConfirmSettings(snapshot.copy(mode = selected, targetC = target,
                         dryingTimeMin = drying.coerceIn(1,dryingLimit), preheatHeatSoakMin = soak,

@@ -13,6 +13,9 @@ import copy
 import datetime as dt
 import json
 import pathlib
+import re
+import os
+import hashlib
 import time
 import urllib.error
 import urllib.request
@@ -91,7 +94,12 @@ def load_scenario(path: pathlib.Path, target: str | None = None) -> dict[str, An
 
 def requests_heat(request: dict[str, Any]) -> bool:
     body = request.get("json", {})
-    return request.get("method", "GET") == "POST" and body.get("work_on") is True
+    return request.get("method", "GET").upper() == "POST" and (
+        any(body.get(k) is True for k in ("work_on", "isrunning", "preheat_running",
+            "dryout_running", "health_test_running", "scheduled_preheat_enabled",
+            "tempering_start_now", "keep_warm_active", "pickup_active")) or
+        body.get("pause_job") is False
+    )
 
 
 class HttpTransport:
@@ -116,10 +124,11 @@ class HttpTransport:
         elif "raw_hex" in spec:
             data = bytes.fromhex(spec["raw_hex"])
             headers["Content-Type"] = "application/octet-stream"
+        if spec.get("device"):
+            headers["X-SnapHeater-Device"] = spec["device"]
         if method != "GET":
             headers["X-DragonBreath-Auth"] = self.token
         if method == "POST" and path in ("/update", "/api/v2/update") and data is not None:
-            import hashlib
             headers["X-SnapHeater-SHA256"] = hashlib.sha256(data).hexdigest()
         record = {"at": dt.datetime.now(dt.timezone.utc).isoformat(), "tx": {"method": method, "path": path, "bytes": len(data or b"")}}
         self.transcript.write(json.dumps(record) + "\n")
@@ -137,7 +146,7 @@ class HttpTransport:
         if not isinstance(body, dict):
             raise HilError(f"HTTP {status} response is not a JSON object")
         body["http_status"] = status
-        self.transcript.write(json.dumps({"at": dt.datetime.now(dt.timezone.utc).isoformat(), "rx": body}) + "\n")
+        self.transcript.write(json.dumps({"at": dt.datetime.now(dt.timezone.utc).isoformat(), "rx": {"http_status":status}}) + "\n")
         self.transcript.flush()
         return body
 
@@ -145,6 +154,8 @@ class HttpTransport:
 def run_scenario(transport: HttpTransport, scenario: dict[str, Any], target: str,
                  allow_heater: bool, variables: dict[str, Any]) -> dict[str, Any]:
     reports = []
+    device = variables.get("expected_device")
+    may_be_active = False
     for index, step in enumerate(scenario["steps"], 1):
         name = step.get("name", f"step {index}")
         report = {"name": name, "passed": False}
@@ -158,12 +169,29 @@ def run_scenario(transport: HttpTransport, scenario: dict[str, Any], target: str
                     raise HilError("step requires request or wait_s")
                 if target == "panda" and requests_heat(request) and not allow_heater:
                     raise HilError("positive heat request refused on Panda; pass --allow-heater")
+                if device and request.get("method","GET").upper() != "GET":
+                    request["device"] = device
                 attempts = max(1, int(step.get("attempts", 1)))
+                if request.get("method","GET") != "GET" and attempts != 1:
+                    raise HilError("only a read can be retried")
                 last_error = None
                 for attempt in range(attempts):
                     try:
+                        if requests_heat(request):
+                            may_be_active = True
                         response = transport.request(request, float(step.get("timeout_s", 8)))
+                        if "device_id" in response:
+                            actual = response["device_id"]
+                            if not isinstance(actual,str) or not re.fullmatch(r"[a-fA-F0-9]{12}",actual):
+                                raise HilError("missing or malformed device identity")
+                            if device and device.lower() != actual.lower():
+                                raise HilError("device changed")
+                            device = actual
+                            variables["expected_device"] = device
                         check_expectations(response, substitute(step.get("expect", {"http_status": 200}), variables))
+                        if (response.get("settings",{}).get("work_on") is False and
+                                response.get("runtime",{}).get("heater_output_on") is False):
+                            may_be_active = False
                         break
                     except (OSError, HilError) as exc:
                         last_error = exc
@@ -174,10 +202,23 @@ def run_scenario(transport: HttpTransport, scenario: dict[str, Any], target: str
                     raise last_error or HilError("request failed")
                 for variable, path in step.get("save", {}).items():
                     variables[variable] = dotted_get(response, path)
-                report["response"] = response
+                report["response"] = {key:response[key] for key in
+                    ("http_status","ok","slot","boot","image_id","control_healthy","self_test","version")
+                    if key in response}
             report["passed"] = True
             print(f"  PASS  {name}")
         except Exception as exc:
+            if may_be_active and device:
+                # A lost response may follow a successful ON. Never repeat the ON.
+                try:
+                    off = transport.request({"method":"POST", "path":"/api/settings",
+                        "device":device, "json":{"safe_stop":True}}, 8)
+                    check_expectations(off, {"http_status":200,"device_id":device,
+                        "settings.work_on":False,"runtime.heater_output_on":False})
+                    report["off_confirmed"] = True
+                except Exception:
+                    report["off_confirmed"] = False
+                    print("  WARNING  Failed to confirm STOP. Check the fixture.")
             report["error"] = str(exc)
             reports.append(report)
             print(f"  FAIL  {name}: {exc}")
@@ -191,7 +232,7 @@ def run_scenario(transport: HttpTransport, scenario: dict[str, Any], target: str
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True, help="device base URL, e.g. http://192.168.1.50")
-    parser.add_argument("--token", default="web", help="X-DragonBreath-Auth token")
+    parser.add_argument("--token", default=os.environ.get("SHU1_HIL_TOKEN"), help="Prefer SHU1_HIL_TOKEN environment variable")
     parser.add_argument("--target", choices=("devboard", "panda"), default="devboard")
     parser.add_argument("--scenario", type=pathlib.Path)
     parser.add_argument("--suite", action="store_true")
@@ -200,20 +241,34 @@ def main() -> int:
     parser.add_argument("--firmware", type=pathlib.Path)
     parser.add_argument("--output-dir", type=pathlib.Path)
     args = parser.parse_args()
+    if not args.token or not 16 <= len(args.token) <= 64:
+        parser.error("set SHU1_HIL_TOKEN to the configured access token")
     if bool(args.scenario) == bool(args.suite):
         parser.error("select exactly one of --scenario or --suite")
     if args.firmware and not args.allow_ota_write:
         parser.error("--firmware requires --allow-ota-write")
+    if args.allow_ota_write and (args.target != "devboard" or not args.firmware):
+        parser.error("OTA writes require a devboard fixture and --firmware")
     paths = sorted(SCENARIO_DIR.glob("*.json")) if args.suite else [args.scenario]
     selected = [(path, load_scenario(path, args.target)) for path in paths if args.target in load_scenario(path).get("targets", ["devboard", "panda"])]
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     output = args.output_dir or ROOT / "hil-results" / stamp
     output.mkdir(parents=True, exist_ok=True)
     variables = {"firmware": str(args.firmware.resolve())} if args.firmware else {}
+    if args.firmware:
+        image = args.firmware.read_bytes()
+        if (not 208 <= len(image) <= 0x1e0000 or image[0]!=0xe9 or
+                image[32:36]!=bytes.fromhex("3254cdab") or
+                image[80:112].split(bytes(1))[0] != b"SnapHeater_U1" or int.from_bytes(image[12:14],"little") != 5):
+            parser.error("expected a standalone ESP-IDF app")
+        variables.update(image_id=image[176:208].hex(), file_sha=hashlib.sha256(image).hexdigest(),
+                         version=image[48:80].split(bytes(1))[0].decode("ascii"))
     with (output / "http.jsonl").open("w", encoding="utf-8") as transcript:
         transport = HttpTransport(args.url, args.token, transcript)
         results = []
         for path, scenario in selected:
+            if args.suite and scenario.get("explicit_only"):
+                continue
             if scenario.get("requires_ota_write") and not args.allow_ota_write:
                 print(f"  SKIP  {path.name}: requires --allow-ota-write")
                 continue

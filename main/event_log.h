@@ -13,6 +13,7 @@
 extern "C" {
 #endif
 
+const char *shu1_event_boot_id(void);
 void shu1_event_log_init(void);
 void shu1_event_log_add(const char *level, const char *code, const char *message);
 cJSON *shu1_event_log_to_json(void);

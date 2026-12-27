@@ -99,6 +99,20 @@ int main(void) {
  s=run(initial,preheat_json);
  assert(s.work_on && s.preheat_running && !s.drying_running);
  assert(effective_target_for_settings(&s)==50 && s.preheat_hold_min==12);
+ cJSON *prefs=cJSON_Parse(preferences_json);assert(shu1_preference_only(prefs));
+ cJSON_AddBoolToObject(prefs,"takeover",true);assert(shu1_preference_only(prefs));
+ cJSON_AddNumberToObject(prefs,"set_temp",49);assert(!shu1_preference_only(prefs));cJSON_Delete(prefs);
+ cJSON *dry=cJSON_Parse(drying_json);
+ for(int t=30;t<=55;t++) {
+  cJSON_SetNumberValue(cJSON_GetObjectItem(dry,"set_temp"),t);
+  cJSON_SetNumberValue(cJSON_GetObjectItem(dry,"custom_temp"),t);
+  shu1_settings_t trial=parse(initial,dry);
+  assert(shu1_job_consistent(&trial,dry)==(t>=40));
+ }
+ cJSON_SetNumberValue(cJSON_GetObjectItem(dry,"set_temp"),35);
+ assert(!shu1_job_consistent(&s,dry) || s.work_mode!=SHU1_MODE_DRYING);
+ shu1_settings_t mismatch=parse(initial,dry);assert(!shu1_job_consistent(&mismatch,dry));
+ cJSON_Delete(dry);
  s=run(initial,drying_json);
  assert(s.work_on && s.drying_running && !s.preheat_running);
  assert(s.drying_end_ms==1000+90*60000 && effective_target_for_settings(&s)==50);
@@ -135,7 +149,7 @@ int main(void) {
             self.assertLess(text.index("shu1_finish_job_command"), text.index("if ((st.work_on || st.scheduled_preheat_enabled)"))
             self.assertIn("shu1_control_start_allowed()", text)
             self.assertIn("has_valid_revision(root)", text)
-            self.assertIn("shu1_control_authorize(", text)
+            self.assertIn("shu1_admit_command(", text)
 
     def test_rest_auth_probe_is_read_only_and_credentials_are_not_plaintext(self):
         handler = function("api_server.c", "static esp_err_t auth_check_get_handler(")

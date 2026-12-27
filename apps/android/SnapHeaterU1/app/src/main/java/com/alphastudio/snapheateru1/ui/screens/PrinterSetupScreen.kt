@@ -98,7 +98,7 @@ fun PrinterSetupScreen(ready: Boolean, busy: Boolean, idle: Boolean, saved: Bool
             onSave(host.trim(), port.toInt(), apiKey)
             apiKey=""
         }) { Text(stringResource(R.string.printer_test_save)) }
-        if (saved) Text(stringResource(R.string.printer_setup_success))
+        if (saved) Text(stringResource(R.string.wizard_restart))
         Text(status)
         Button(enabled = ready && !busy, onClick = onContinue) {
             Text(stringResource(R.string.wizard_continue))

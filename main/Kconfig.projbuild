@@ -49,14 +49,14 @@ config SHU1_BLE_NOTIFY_PERIOD_MS
     range 500 10000
 
 config SHU1_BLE_MAX_WRITE_BYTES
-    int "Maximum BLE control write payload bytes"
-    default 512
+    int "Maximum reassembled BLE control payload bytes"
+    default 1024
     range 64 1024
 
 config SHU1_BLE_MAX_READ_BYTES
-    int "Maximum BLE read payload bytes"
-    default 4096
-    range 256 4096
+    int "Maximum serialized BLE snapshot bytes including terminator"
+    default 6144
+    range 4096 8192
 
 endmenu
 
@@ -159,7 +159,7 @@ config SHU1_ENABLE_PHYSICAL_CONTROLS
     help
         Adds the DragonBreath-confirmed Power/Auto/On/Dry panel. GPIO9, GPIO8
         and GPIO2 are boot strapping pins; a button held during boot is ignored
-        until released. The complete panel remains build-disabled by default.
+        until released. The project sdkconfig.defaults enables this panel.
 
 config SHU1_BUTTON_ACTIVE_LOW
     bool "Physical buttons are active low"
@@ -253,9 +253,9 @@ config SHU1_ENABLE_HEATER_OUTPUT
     bool "Enable normal physical heater output"
     default n
     help
-        Enables normal physical heater output. Keep disabled until the
-        DragonBreath-derived Panda Breath hardware layer, sensors, zero-cross,
-        fan airflow and independent cutoff have been validated.
+        The project sdkconfig.defaults enables this path. Boot starts OFF.
+        Validate sensors, zero-cross, airflow and independent protection
+        before powered use. A build flag cannot verify the hardware.
 
 config SHU1_HEATER_ACTIVE_HIGH
     bool "Heater output is active high"
@@ -283,9 +283,8 @@ config SHU1_ENABLE_GPIO_PROBE
     bool "Enable diagnostic fan pulse API"
     default n
     help
-        Enables short manual fan commands on /api/probe. Heater probe commands
-        are always rejected; heating is allowed only through normal PID control
-        and all safety governors.
+        Retained for compatibility. The driver rejects raw pulses for both
+        outputs. Functional tests must use the normal control policy.
 
 config SHU1_MAX_FAN_PROBE_MS
     int "Maximum fan probe pulse length in ms"

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <windows.h>
 #include "app_state.h"
+#include "fan_triac.h"
 #include "control_lease.h"
 #include "safety_latch.h"
 #include "safety_rules.h"
@@ -11,6 +12,10 @@
 
 int64_t test_now_us = 1000000;
 static bool ssr_on;
+static bool zc_present = true;
+shu1_zero_cross_stats_t shu1_fan_triac_zero_cross_stats(void) {
+    return (shu1_zero_cross_stats_t){.signal_present = zc_present};
+}
 static bool persist_fail;
 static int persist_attempts;
 static HANDLE attempted, completed;
@@ -122,7 +127,22 @@ int main(void) {
     shu1_state_update_runtime(&rt);
     assert(!shu1_control_maintenance_begin()); // hot, despite outputs OFF
     rt.ptc_instant_temp_c = 25.0f;
+    rt.chamber_temp_c = rt.ptc_temp_c = 25.0f;
+    rt.ota_cold_since_ms = rt.last_sensor_ms;
+    test_now_us += 4999000;
+    rt.last_sensor_ms = test_now_us / 1000;
     shu1_state_update_runtime(&rt);
+    assert(!shu1_control_maintenance_begin());
+    test_now_us += 1000;
+    rt.last_sensor_ms = test_now_us / 1000;
+    rt.ptc_temp_c = 30.0f;
+    shu1_state_update_runtime(&rt);
+    assert(!shu1_control_maintenance_begin());
+    rt.ptc_temp_c = 25.0f;
+    shu1_state_update_runtime(&rt);
+    zc_present = false;
+    assert(!shu1_control_maintenance_begin());
+    zc_present = true;
     assert(shu1_control_maintenance_begin());
     assert(shu1_control_maintenance_active());
     assert(!shu1_control_maintenance_begin()); // no overlapping operation

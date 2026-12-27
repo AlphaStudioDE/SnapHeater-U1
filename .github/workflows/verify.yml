@@ -1,0 +1,61 @@
+name: SnapHeater software checks
+'on': [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    defaults:
+      run:
+        working-directory: project
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: espressif/esp-idf
+          ref: v5.3.5
+          path: sdk
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build firmware and check stack budgets
+        run: |
+          ../sdk/install.sh esp32c3
+          . ../sdk/export.sh
+          idf.py -B build-102 -D SDKCONFIG=sdkconfig.tester.102 -D SDKCONFIG_DEFAULTS=sdkconfig.defaults -D IDF_TARGET=esp32c3 build
+          python tools/check_stack.py --build build-102
+      - name: Build Android without preview and test BLE framing
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          gradle -p apps/android/SnapHeaterU1 --console=plain -PlocalPreview=false testDebugUnitTest assembleDebug lintDebug
+      - name: Run simulations and protocol regressions
+        run: |
+          . ../sdk/export.sh
+          export CC=clang SHU1_TEST_CONFIG=build-102/config
+          python -B -m unittest discover -s tests -p 'test_*.py' -v
+          clang -std=c11 -Wall -Wextra -Werror -Itests/stubs -Imain main/control_lease.c tests/control_arbiter_host_test.c -o build-102/arbiter
+          build-102/arbiter
+          bash tests/check_ota_contract.sh
+      - name: Verify the local package without flashing or publishing
+        run: |
+          apk=apps/android/SnapHeaterU1/app/build/outputs/apk/debug/app-debug.apk
+          tools_dir="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools_dir/apksigner" verify "$apk"
+          python -B tools/build_manifest.py --build build-102 --apk "$apk"
+          python -B tools/package_release.py --build build-102 --apk "$apk" --out build-102/package --aapt "$tools_dir/aapt"
+          python -m zipfile -t build-102/package/SnapHeater-U1-1.0.2-tester.zip

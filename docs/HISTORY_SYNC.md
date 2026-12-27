@@ -77,9 +77,9 @@ listed on screen; CSV includes all stored markers.
 
 ## Verification
 
-Local run: 68 Python tests and 12 Kotlin tests passed, along with the
+Historical verification of this feature included the
 real-mutex safety host test, Android APK build and ESP-IDF tester build.
-Android lint completed with zero errors and 129 warnings.
+See [offline testing](TESTING.md) to verify the current version.
 
 Kotlin tests exercise strict page validation, replay identity, null readings,
 contiguous paging, overwrite, empty pages, changed boot with a nonzero cursor,

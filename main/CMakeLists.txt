@@ -34,6 +34,7 @@ idf_component_register(
         driver
         json
         esp_websocket_client
+        esp_app_format
         app_update
         mbedtls
         bt

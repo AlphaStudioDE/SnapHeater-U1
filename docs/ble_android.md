@@ -1,3 +1,5 @@
+> **Archive.** This note describes an earlier revision. For 1.0.2 use the [current documentation](README.md), [control contract](APP_CONTROL_CONTRACT.md) and [installation guide](INSTALL_1.0.2.md).
+
 # SnapHeater U1 BLE / Android control
 
 > 2026-09-06: Anti-Warp, Large Print Protection, Safe Overnight, recipes and

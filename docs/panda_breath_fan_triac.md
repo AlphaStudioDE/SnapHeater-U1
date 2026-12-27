@@ -1,31 +1,14 @@
-# Panda Breath fan/TRIAC control
+# Panda Breath fan and zero-cross control
 
-SnapHeater U1 follows the hardware behavior documented and implemented by
-[DragonBreath](https://github.com/plastikman/DragonBreath) for original Panda
-Breath V1.0/V1.0.1 electronics:
+The 1.0.2 default build enables both output drivers and the panel. Boot starts with the heater command OFF. The stock board map uses GPIO3 as the active-high optotriac gate and GPIO7 as the rising-edge zero-cross input with pull-up.
 
-```text
-GPIO3 = fan optotriac gate, HIGH means ON, LOW means OFF
-GPIO7 = zero-cross input, pull-up, rising edge
-```
+The fan method follows [plastikman's DragonBreath fan control](https://github.com/plastikman/DragonBreath/blob/main/components/pb_fan/pb_fan.c). The driver raises the gate on an accepted edge, holds it for ON and drives it low for OFF. Never use PWM, phase chopping, a forced HIGH fallback or a delayed pulse train here. The printer ventilation curve applies only to the printer.
 
-The fan gate is a held ON/OFF level. It is **not** PWM, phase-angle control or a
-short gate pulse. An ON request is applied only at the next accepted zero-cross;
-an OFF request drives GPIO3 LOW immediately. Edges less than 4000 us after the
-previous accepted edge are rejected as glitches. A missing zero-cross signal
-makes the fan-running interlock false, so the heater SSR cannot energize.
+## Two different checks
 
-Forbidden implementations on this board:
+1. **Fan driver.** Edges less than 4,000 µs apart are discarded. The driver's 100 ms presence limit is separate from permission to heat.
+2. **Heat permission.** Require eight consecutive intervals in a single band of 7,500–9,100 µs or 9,200–11,000 µs. A change of band or an invalid interval interrupts qualification. A sample older than 22 ms is stale. An active heating session loses permission after a detected interruption. Cooling can recover without restarting heat.
 
-- fan PWM or phase chopping,
-- GPTimer-delayed gate pulses,
-- a plain GPIO fallback that bypasses zero-cross qualification,
-- raw force-ON diagnostics.
+The [reference filter](https://github.com/plastikman/DragonBreath/blob/main/components/pb_fan/include/pb_fan_zc_filter.h) describes nominal half-cycles of about 8.33 and 10 ms. The acceptance bands, count and stale threshold above are **SnapHeater engineering assumptions** pending measurement. The 22 ms value is a data freshness test, **not a guaranteed electrical cutoff time**. The controller checks freshness on its own schedule.
 
-Repository defaults keep fan and heater outputs disabled. The
-`sdkconfig.panda-safe.defaults` overlay compiles the real held-gate fan path for
-non-heating verification while leaving the heater output disabled. Physical
-validation is still required before producing a heating-enabled build.
-
-Source provenance: DragonBreath `docs/HARDWARE.md` and `components/pb_fan`, MIT
-License. See `THIRD_PARTY_NOTICES.md`.
+The firmware observes the requested gate and signal timing. It has no tachometer and cannot prove that the fan turns, that air moves or that an SSR has opened. See [safety status](SAFETY_STATUS.md) and [third-party notices](../THIRD_PARTY_NOTICES.md).

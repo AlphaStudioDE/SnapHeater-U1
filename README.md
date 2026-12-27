@@ -4,19 +4,20 @@
 <p align="center"><strong>Your chamber heater. Connected to your print.</strong></p>
 <p align="center">Open firmware for original Panda Breath electronics • Android companion • Snapmaker U1 integration</p>
 
-[![Firmware](https://img.shields.io/badge/firmware-1.0.1-orange)](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.1)
-[![Status](https://img.shields.io/badge/status-experimental_prerelease-orange)](docs/SAFETY_STATUS.md)
+[![Firmware](https://img.shields.io/badge/firmware-1.0.2-orange)](docs/RELEASE_1.0.2.md)
+[![Status](https://img.shields.io/badge/status-hardware_checks_pending-orange)](docs/SAFETY_STATUS.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> **TESTING RELEASE — NOT STABLE.** Heater and fan support are enabled.
+> **1.0.2 local candidate.** Heater, fan and panel support are enabled. Boot starts with heat OFF.
+> Keep powered testing and distribution on hold pending bench qualification.
 > Test at your own risk, continuously supervise operation and report abnormalities.
 > This software is provided without warranty; authors and contributors disclaim
 > liability to the extent permitted by applicable law. This notice does not make
 > the device safe. Read the [testing and risk notice](docs/HARDWARE_LIABILITY_DISCLAIMER.md)
 > and [known limitations](docs/SAFETY_STATUS.md) before installing.
 
-[Download 1.0.1](https://github.com/AlphaStudioDE/SnapHeater-U1/releases/tag/v1.0.1) ·
-[Install / OTA guide](docs/INSTALL_1.0.1.md) ·
+[Changes in 1.0.2](docs/RELEASE_1.0.2.md) ·
+[Install / OTA guide](docs/INSTALL_1.0.2.md) ·
 [Polski](docs/README_PL.md) ·
 [Feature status](FEATURE_MATRIX.md) ·
 [Report a problem](https://github.com/AlphaStudioDE/SnapHeater-U1/issues/new/choose)
@@ -29,7 +30,9 @@
 
 **Connect → monitor → choose a task → review history.**
 
-**New in v1.0.1.** The firmware and Android companion add a print timeline, highlight temperature samples recovered after reconnection, and support the Fluid DIY chamber heater screen. [Fluid pairing guide](docs/FLUID.md).
+**New in 1.0.2.** STOP uses a smaller stack on the front panel. Cooling responds to a temperature rebound, AUTO tracks the active print, and drying uses the selected 40–55 °C target. The Android app checks the heater's full ID and confirms OFF from device data. Use the matching app and firmware for [BLE transfers](docs/APP_CONTROL_CONTRACT.md).
+
+The optional [FluidU1 integration](docs/FLUID.md) requires its printer-side provider. Its lease remains independent of phone settings and acknowledgements.
 
 [Open the screenshot gallery](docs/GALLERY.md).
 This overview uses interface screenshots, not evidence of a live heater test. Dashboard
@@ -72,7 +75,7 @@ English, Polish and German resources are included. iOS is not shipped.
 
 Panda connects directly to the U1 through Moonraker. Printer discovery is assisted
 by the phone during setup; the phone does not need to remain connected during a job.
-No printer-side package or custom macro installation is required by SnapHeater.
+Basic Moonraker monitoring runs without a printer-side package. The optional FluidU1 integration needs a compatible provider.
 
 Choose normal printer-managed ventilation or **Symbiont**:
 SnapHeater supervises supported chamber exhaust and, where fitted/detected, top-cover
@@ -107,7 +110,7 @@ We do not claim that every stock firmware version lacks every listed function,
 or that SnapHeater has proven better print quality, lower energy use, higher
 reliability or safer electronics. Those outcomes require comparative device tests.
 
-## Safety is a control boundary, not a checkbox
+## Safety controls and limits
 
 Normal activation does not require a separate manual arming ritual. Boot alone
 does not request heat. Fault recovery never automatically resumes a stopped job.
@@ -118,7 +121,7 @@ priority OFF, watchdog checks and inactive-slot OTA validation including SHA-256
 The Panda fan uses a held gate, not PWM/phase-angle experiments.
 A valid command and ZC signal do **not** prove actual fan rotation or airflow.
 
-Offline tests and builds pass; electrical waveforms, installed bootloader recovery,
+Offline tests cover control decisions. Electrical waveforms, installed bootloader recovery,
 radio behavior and real U1/top-cover combinations still require supervised
 hardware qualification. **Do not operate this prerelease unattended.**
 [Safety status](docs/SAFETY_STATUS.md) · [Testing guide](docs/TESTING.md).
@@ -127,8 +130,7 @@ hardware qualification. **Do not operate this prerelease unattended.**
 
 **This project was revived thanks to the work of
 [plastikman, author of DragonBreath](https://github.com/plastikman/DragonBreath).**
-The published Panda Breath hardware map, fan/TRIAC behavior, NTC conversion and
-thermal findings made this recovery possible.
+I used his work on the fan and TRIAC control inside Panda Breath.
 
 SnapHeater remains an independent project with its own Android and U1 workflows.
 Attribution does not imply DragonBreath's endorsement or transfer its hardware
@@ -154,7 +156,7 @@ Firmware: ESP32-C3, ESP-IDF **5.3.5**, WebSocket client **1.7.0**, original Pand
 Breath V1.0/V1.0.1 layout. **Not AirGuard 300, not a generic DIY firmware image.**
 
 See [build instructions](docs/TESTER_BUILD.md), [build provenance](docs/BUILD_PROVENANCE.md),
-[API](docs/api.md), [BLE](docs/ble_android.md) and [Android source](apps/android/SnapHeaterU1).
+[BLE and REST contract](docs/APP_CONTROL_CONTRACT.md) and [Android source](apps/android/SnapHeaterU1).
 
 Version 0.9.9 is the first packaged testing release in the new public numbering.
 Older 1.x development labels are historical, not newer stable releases.

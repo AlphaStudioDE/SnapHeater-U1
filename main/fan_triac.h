@@ -17,7 +17,7 @@ extern "C" {
 typedef struct {
     uint64_t edge_count;
     uint64_t rejected_edge_count;
-    uint64_t signal_gap_count; // Accepted intervals exceeding the presence timeout.
+    uint64_t signal_gap_count; // Loss of qualified cadence or prolonged gap.
     uint32_t last_period_us;
     uint32_t min_period_us;
     uint32_t max_period_us;

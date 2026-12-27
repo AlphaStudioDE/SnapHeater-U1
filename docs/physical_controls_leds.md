@@ -20,9 +20,8 @@ Power LED    = GPIO21  (active high, shared with UART0 TX)
 GPIO7 remains exclusively the zero-cross input. GPIO0 and GPIO1 remain NTC ADC
 inputs. They are not panel-button nets.
 
-Physical controls are optional and build-disabled in `sdkconfig.defaults`.
-`sdkconfig.panda-safe.defaults` enables the three unshared LEDs and four buttons
-for a supervised Panda Breath build. Power LED support remains disabled because
+The 1.0.2 defaults enable the four buttons and three unshared LEDs.
+Power LED support remains disabled because
 GPIO21 is also UART0 TX through the CH340K path.
 
 ## Boot-strapping protection
@@ -36,13 +35,13 @@ button being interpreted as a command.
 
 | Button | Short press | Long press |
 |---|---|---|
-| Power | Toggle current work request | Clear a persisted heater fault only after safe-stop validation |
+| Power | Toggle current work request | Emergency OFF or request a safe clear if already latched |
 | Auto | Select/toggle Auto mode | Emergency safe-off |
 | On | Select/toggle Manual mode | Emergency safe-off |
 | Dry | Select/toggle Drying mode | Emergency safe-off |
 
 Every start request still passes through the output latch, sensor validation,
-fan confirmation, hard temperature cutoffs and the persistent fault latch.
+fan command and synchronization checks, hard temperature cutoffs and the persistent fault latch. There is no physical fan rotation feedback.
 
 ## LED behavior
 

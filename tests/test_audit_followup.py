@@ -119,7 +119,7 @@ int main(void) {
   if(mode==0)start_auto_mode();else if(mode==1)start_dry_mode();else start_manual_mode();
   assert(state.work_on&&!state.user_paused&&state.tempering_phase==SHU1_TEMPERING_IDLE);
   assert(!state.preheat_running&&!state.dryout_running&&!state.health_test_running);
-  assert(state.target_temp_c==50&&state.session_started_ms==1000);
+  assert(state.target_temp_c==(mode==1 ? 55:50)&&state.session_started_ms==1000);
   assert(state.drying_running==(mode==1));
   if(mode==1)assert(state.drying_end_ms==1000+90*60000);
  }

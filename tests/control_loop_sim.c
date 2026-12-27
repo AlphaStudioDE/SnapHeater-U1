@@ -12,6 +12,7 @@ int64_t test_now_us=1000000;
 static jmp_buf done;
 static int tick,limit=8,scenario,rref=33,freeze_warning_tick=-1;
 static int pins[22],high_writes,commits;
+static int pla_events,pla_ended;
 static bool zc=true,wdt_ok=true,read_error,persist_error;
 static shu1_sensor_sample_t input;
 static void (*zc_isr)(void *);
@@ -48,10 +49,13 @@ esp_err_t shu1_ntc_read(shu1_sensor_sample_t *out) {
 }
 int shu1_ntc_rref_kohm(void) {return rref;}
 float shu1_ntc_get_offset_c(int channel) {
+    if(scenario==81)return -5.0f;
     return (scenario==59 && channel==1) || (scenario==60 && channel==0) ? -5.0f:0.0f;
 }
 void shu1_ble_notify_status_now(void) {}
 void shu1_event_log_add(const char *l,const char *c,const char *m) {
+    if(!strcmp(c,"pla_protection_warning")) ++pla_events;
+    if(!strcmp(c,"pla_warning_ended")) ++pla_ended;
     if(!strcmp(c,"sensor_raw_frozen") || !strcmp(c,"sensor_sample_stale"))assert(!pins[18]);
 }
 esp_err_t esp_task_wdt_add(void *t) {return wdt_ok ? ESP_OK:ESP_ERR_INVALID_STATE;}
@@ -70,7 +74,8 @@ esp_err_t nvs_commit(nvs_handle_t h) {assert(!pins[18]);++commits;return ESP_OK;
 void nvs_close(nvs_handle_t h) {}
 
 static void step_time(int milliseconds) {
-    for(int i=0;i<milliseconds;i+=10) {test_now_us+=10000;if(zc && zc_isr)zc_isr(NULL);}
+    int interval=scenario==86?8333:(scenario==83 || (scenario==84 && tick==2))?50000:10000;
+    for(int i=0;i<milliseconds*1000;i+=interval) {test_now_us+=interval;if(zc && zc_isr)zc_isr(NULL);}
 }
 static void stop_command(void) {
     SHU1_CONTROL_GUARD(g);
@@ -78,6 +83,84 @@ static void stop_command(void) {
     shu1_state_update_settings_command(&st);shu1_control_release_any();
 }
 static void inject(void) {
+    if ((scenario>=68 && scenario<=72) || (scenario>=78 && scenario<=80) || (scenario>=87 && scenario<=93)) {
+        shu1_printer_state_t p=shu1_state_get_printer();
+        const char *state="printing";
+        p.moonraker_connected=p.klippy_ready=p.subscribed=true;
+        strcpy(p.webhooks_state,"ready");
+        p.bed_temp=p.bed_target=90;
+        p.last_update_ms=test_now_us/1000;
+        if(tick==2 && (scenario==68 || scenario==78))state="cancelled";
+        if(tick==2 && scenario==69) {
+            p.klippy_ready=p.subscribed=false;
+            strcpy(p.webhooks_state,"shutdown");
+        }
+        if(tick>=2 && (scenario==70 || scenario==79)) state="paused";
+        if(tick>=2 && (scenario==71 || scenario==72 || scenario==80)) {
+            if(tick==2 && scenario==71) {
+                SHU1_CONTROL_GUARD(ga);
+                shu1_virtual_door_ack(123);
+            }
+            state="complete";
+        }
+        if (scenario>=87 && scenario<=93) {
+            strcpy(p.filename,scenario==87 && tick>=2?"other.gcode":"first.gcode");
+            p.total_duration_sec=scenario==88 && tick>=2?0:100;
+            if (tick==2 && (scenario==89 || scenario==90 || scenario==91)) state="complete";
+            if (tick>=2 && scenario==92) state="error";
+            if (scenario==93 && (tick==2 || tick==4)) state="paused";
+        }
+        strcpy(p.print_state,state);
+        strcpy(p.normalized_state,state);
+        shu1_state_update_printer(&p);
+        if (tick==2 && scenario==89) {
+            stop_command();
+            SHU1_CONTROL_GUARD(ga);
+            shu1_virtual_door_ack(123);
+        }
+        if (tick==2 && scenario==91) {
+            SHU1_CONTROL_GUARD(ga);
+            shu1_virtual_door_ack(123);
+            strcpy(p.normalized_state,"printing");
+            strcpy(p.print_state,"printing");
+            shu1_state_update_printer(&p);
+        }
+        if(tick==2 && scenario==78) {
+            strcpy(p.normalized_state,"printing");
+            strcpy(p.print_state,"printing");
+            shu1_state_update_printer(&p);
+        }
+        if(tick==2 && scenario==80) {
+            SHU1_CONTROL_GUARD(ga);
+            shu1_virtual_door_ack(123);
+        }
+    }
+    if(scenario==73) {
+        if(tick==7)stop_command();
+        input.ptc_instant_c=(tick>14?14:tick)+36;
+        float sum=0;
+        for(int i=tick-4;i<=tick;i++)if(i>=0)sum+=36+(i>14?14:i);
+        input.ptc_c=sum/(tick>=4?5:tick+1);
+    }
+    if(scenario==15 && tick==12)input.ptc_instant_c=30;
+    if(scenario==85 && tick==40)stop_command();
+    if(scenario==74 && tick==2)stop_command();
+    if(scenario==74 && tick>=16)input.ptc_instant_c=51;
+    if(scenario==75 && tick==2) {
+        SHU1_CONTROL_GUARD(guard);
+        shu1_control_snapshot_t ctl;shu1_control_snapshot(&ctl);
+        assert(ctl.owner==SHU1_CONTROL_FLUID);
+        assert(shu1_control_preference(ctl.revision)==SHU1_CONTROL_OK);
+        assert(shu1_control_preference(ctl.revision)==SHU1_CONTROL_STALE);
+        shu1_settings_t st=shu1_state_get_settings();
+        st.virtual_door_detection_enabled=true;
+        shu1_state_update_settings(&st);
+        shu1_control_snapshot(&ctl);assert(ctl.owner==SHU1_CONTROL_FLUID);
+    }
+    if(scenario==76 && tick==2) {
+        SHU1_CONTROL_GUARD(guard);
+        assert(shu1_control_claim(SHU1_CONTROL_REST,true,SHU1_CONTROL_REVISION_ANY,lease)==SHU1_CONTROL_OK);
+    }
     if(scenario==65) {
         if(tick==2)input.chamber_c=input.chamber_instant_c=55;
         if(tick==3)input.chamber_c=input.chamber_instant_c=54.5f;
@@ -117,7 +200,7 @@ static void inject(void) {
     if (scenario==45 && tick==4) input.chamber_instant_c=NAN;
     if(scenario==37) {
         shu1_printer_state_t pr=shu1_state_get_printer();
-        pr.moonraker_connected=true;pr.klippy_ready=true;pr.subscribed=true;
+        pr.moonraker_connected=true;pr.klippy_ready=true;pr.subscribed=true;strcpy(pr.webhooks_state,"ready");
         pr.last_update_ms=test_now_us/1000;
         pr.bed_temp=pr.bed_target=70;
         snprintf(pr.normalized_state,sizeof(pr.normalized_state),"%s",tick>=610 ? "complete":"printing");
@@ -226,7 +309,7 @@ uint32_t ulTaskNotifyTake(int clear,TickType_t ticks) {
     if(scenario==45 && tick>=4)assert(shu1_safety_latch_is_set());
     if(tick==0)assert(!pins[18]); // fan has not reached first ZC yet
     if(tick==1 && scenario<=12)assert(pins[18]); // baseline really exercised ON
-    if(tick==1 && scenario>=18 && scenario!=24 && scenario!=30 && scenario!=42)assert(pins[18]);
+    if(tick==1 && scenario>=18 && scenario!=96 && scenario!=77 && scenario!=81 && scenario!=82 && scenario!=83 && scenario!=24 && scenario!=30 && scenario!=42)assert(pins[18]);
     if(scenario==42 && tick==605) {
         shu1_control_snapshot_t ctl;shu1_control_snapshot(&ctl);
         assert(ctl.owner==SHU1_CONTROL_LOCAL_JOB);
@@ -250,15 +333,33 @@ uint32_t ulTaskNotifyTake(int clear,TickType_t ticks) {
     if(scenario==13)assert(!pins[18] && shu1_safety_latch_is_inhibited());
     if(scenario==14) {
         assert(!pins[18]);
-        if(tick<2)assert(shu1_fan_triac_is_active());
+        if(tick<12)assert(shu1_fan_triac_is_active());
         else assert(!shu1_fan_triac_is_active());
     }
     if(scenario==15 && tick==0) {
         SHU1_CONTROL_GUARD(g);
+        assert(!shu1_control_maintenance_begin()); // one sample is insufficient
+    }
+    if(scenario==15 && tick==10) {
+        SHU1_CONTROL_GUARD(g);
         assert(shu1_control_maintenance_begin());
         assert(!shu1_control_start_allowed() && !shu1_control_schedule_allowed());
     }
-    if(scenario==15)assert(!pins[18]);
+    if(scenario==15) {
+        assert(!pins[18]);
+        if(tick==11) assert(shu1_control_maintenance_still_safe());
+        if(tick>=12) assert(!shu1_control_maintenance_still_safe());
+    }
+    if(scenario==81 && tick>=10) {
+        SHU1_CONTROL_GUARD(g);
+        assert(!shu1_control_maintenance_begin()); // 29 adjusted is 34 before offset
+    }
+    if(scenario==82)assert(!g_control_task_healthy && !pins[18]);
+    if(scenario==83)assert(!pins[18] && !rt.zero_cross_signal_present);
+    if(scenario==84 && tick>=2)assert(!pins[18] && shu1_safety_latch_is_set());
+    if(scenario==85 && tick==39)assert(pla_events==1 && rt.pla_warning_repeats==39);
+    if(scenario==85 && tick>=40)assert(pla_ended==1);
+    if(scenario==86 && tick>=2)assert(pins[18] && rt.zero_cross_signal_present);
     if((scenario==18 || scenario==19) && test_now_us>lease_deadline) {
         shu1_control_snapshot_t ctl;
         shu1_control_snapshot(&ctl);
@@ -319,6 +420,36 @@ uint32_t ulTaskNotifyTake(int clear,TickType_t ticks) {
         if((tick>=2 && tick<=4) || tick>=6)assert(!pins[18]);
     }
     if(scenario==66 && tick>=241)assert(rt.airflow_warning_pending);
+    if ((scenario==68 || scenario==69 || scenario==78) && tick>=2)
+        assert(!pins[18] && !shu1_state_get_settings().work_on);
+    if (scenario==70 && tick>=2)assert(!pins[18]);
+    if (scenario>=87 && scenario<=93 && tick==1) assert(pins[18]);
+    if (scenario>=87 && scenario<=92 && tick>=2) {
+        const shu1_settings_t st=shu1_state_get_settings();
+        if (scenario==90 && tick==2) assert(st.tempering_phase==SHU1_TEMPERING_ACTIVE);
+        else assert(!pins[18] && !st.work_on && st.tempering_phase!=SHU1_TEMPERING_ACTIVE);
+    }
+    if (scenario==93 && tick>=2) {
+        assert(shu1_state_get_settings().target_temp_c==55);
+        assert(rt.heater_effective_target_c==((tick==2 || tick==4)?50:55));
+    }
+    if (scenario==94 || scenario==95) {
+        assert(rt.heater_effective_target_c==(scenario==94?40:55));
+        if(tick==1)assert(pins[18]);
+    }
+    if(scenario==96)assert(!pins[18] && !rt.heater_effective_target_c);
+    if (scenario==79 && tick>=2)assert(pins[18]);
+    if ((scenario==71 || scenario==72 || scenario==80) && tick>=2)
+        assert(shu1_state_get_settings().tempering_phase==SHU1_TEMPERING_ACTIVE);
+    if (scenario==73 && tick>=7)assert(!pins[18] && shu1_fan_triac_is_active());
+    if (scenario==74 && tick>=2) {
+        assert(!pins[18]);
+        if(tick>=16) assert(shu1_fan_triac_is_active());
+        if(tick==15) assert(!shu1_fan_triac_is_active());
+    }
+    if ((scenario==75 && tick>=3) || (scenario==76 && tick>=2))
+        assert(!pins[18] && !shu1_state_get_settings().work_on);
+    if (scenario==77)assert(!pins[18] && !rt.heater_effective_target_c);
     if(scenario==67 && tick==1) assert(pins[18]);
     if(scenario==67 && tick>=4) {
         shu1_control_snapshot_t control;
@@ -372,8 +503,9 @@ int main(int argc,char **argv) {
     if(scenario==8)rref=82;
     if(scenario==9)limit=130;
     if(scenario==13)wdt_ok=false;
+    if(scenario==15)limit=15;
     if(scenario==24)zc=false;
-    if(scenario==14)input.ptc_c=input.ptc_instant_c=60;
+    if(scenario==14){input.ptc_c=input.ptc_instant_c=60;limit=15;}
     if(freeze_case()) {input.chamber_c=input.chamber_instant_c=53.9f;input.ptc_c=input.ptc_instant_c=60;limit=1275;}
     if(scenario==66) {input.chamber_c=input.chamber_instant_c=50;input.ptc_c=input.ptc_instant_c=95;limit=260;}
     shu1_state_init();assert(shu1_control_lease_init()==ESP_OK);
@@ -393,7 +525,8 @@ int main(int argc,char **argv) {
         st.tempering_duration_min = 40;
         st.tempering_end_temp_c = 35;
         runtime.chamber_temp_c = st.target_temp_c + 4; // Sensor overshoot must not raise the ramp start.
-        printer.moonraker_connected = true;
+        printer.moonraker_connected = printer.klippy_ready = printer.subscribed = true;
+        strcpy(printer.webhooks_state,"ready");
         printer.last_update_ms = 1000;
         snprintf(printer.normalized_state, sizeof(printer.normalized_state), "printing");
         update_auto_context(&st, &printer, &runtime, 1000);
@@ -421,6 +554,38 @@ int main(int argc,char **argv) {
     st.work_on=scenario!=14 && scenario!=15;
     st.work_mode=SHU1_MODE_POWER_ON;st.target_temp_c=55;st.cool_release_c=35;
     st.manual_session_max_min=120;
+    if ((scenario>=68 && scenario<=72) || (scenario>=78 && scenario<=80) || (scenario>=87 && scenario<=93)) {
+        st.work_mode=SHU1_MODE_AUTO;st.heater_trigger_bed_c=80;
+        st.tempering_enabled=true;st.finish_conditioning_mode=SHU1_FINISH_TEMPERING;
+        st.tempering_duration_min=30;st.tempering_end_temp_c=35;
+        st.pause_hold_enabled=scenario!=70;
+        if (scenario==93) {
+            st.pause_hold_strategy=SHU1_PAUSE_HOLD_LOWER;
+            st.pause_lower_after_min=0;st.pause_lower_by_c=5;
+        }
+        st.virtual_door_open_pending=true;st.virtual_door_detected_ms=123;
+        inject();
+    }
+    if(scenario==73){st.cool_release_c=40;input.ptc_c=input.ptc_instant_c=36;}
+    if(scenario==67 || scenario==75 || scenario==76)st.fluid_job=true;
+    if(scenario==77){st.work_mode=SHU1_MODE_DRYING;st.drying_running=true;
+        st.drying_mode=4;st.target_temp_c=35;st.custom_temp_c=40;
+        st.drying_end_ms=100000;input.chamber_c=input.chamber_instant_c=37;}
+    if (scenario>=94 && scenario<=96) {
+        st.work_mode=SHU1_MODE_DRYING; st.drying_running=true;
+        st.drying_mode=scenario==96?SHU1_DRYING_PLA:SHU1_DRYING_CUSTOM;
+        st.target_temp_c=st.custom_temp_c=scenario==95?55:40;
+        st.drying_end_ms=100000;
+    }
+    if(scenario==81 || scenario==82)st.work_on=false;
+    if(scenario==81)input.chamber_c=input.chamber_instant_c=input.ptc_c=input.ptc_instant_c=29;
+    if(scenario==82)input.chamber_status=input.ptc_status=SHU1_SENSOR_INVALID;
+    if(scenario==85) {
+        st.pla_protection_enabled=true;
+        shu1_printer_state_t p=shu1_state_get_printer();
+        strcpy(p.active_material,"PLA");
+        shu1_state_update_printer(&p);
+    }
     if(scenario==66)st.airflow_detection_enabled=true;
     if(scenario>=56 && scenario<=58) {
         st.target_temp_c=45;
@@ -439,7 +604,7 @@ int main(int argc,char **argv) {
         inject();
     }
     if(scenario==41) {
-        st.work_mode=SHU1_MODE_DRYING;st.drying_running=true;st.custom_temp_c=55;
+        st.work_mode=SHU1_MODE_DRYING;st.drying_running=true;st.drying_mode=SHU1_DRYING_CUSTOM;st.custom_temp_c=55;
         st.drying_end_ms=test_now_us/1000+315000;
     }
     // Model an explicitly supervised arm. Keep the production runtime gate ON.
@@ -452,11 +617,11 @@ int main(int argc,char **argv) {
         if(scenario==30)st.work_on=false;
     }
     shu1_state_update_settings(&st);
-    step_time(10); // an accepted ZC, but fan and SSR are still physically OFF
+    step_time(100); // qualify the cadence with fan and SSR physically OFF
     if(scenario==18 || scenario==19 || scenario>=37) {
         SHU1_CONTROL_GUARD(g);
         shu1_control_source_t source=scenario==18 ? SHU1_CONTROL_REST:SHU1_CONTROL_BLE;
-        if(scenario==67) {
+        if(scenario==67 || scenario==75 || scenario==76) {
             source=SHU1_CONTROL_FLUID;
             shu1_fluid_deadline_set(test_now_us+1500000);
         }
@@ -469,6 +634,10 @@ int main(int argc,char **argv) {
         if(scenario>=50 && scenario<=55)limit=1200;
         if(scenario>=62 && scenario<=64)limit=800;
         if(scenario==66)limit=260;
+        if(scenario==73 || scenario==74)limit=20;
+        if(scenario==75)limit=610;
+        if(scenario==81)limit=15;
+        if(scenario==85)limit=48;
     }
     if(!setjmp(done))control_task(NULL);
     if(freeze_case())assert(freeze_warning_tick>=0);

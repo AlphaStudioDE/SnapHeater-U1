@@ -16,8 +16,9 @@ import org.json.JSONObject
 class BleSnapHeaterRepository(
     context: Context,
     address: String,
+    private val expectedDevice: String = "",
 ) : SnapHeaterRepository {
-    private val client = SnapHeaterBleGattClient(context.applicationContext, address)
+    private val client = SnapHeaterBleGattClient(context.applicationContext, address, expectedDevice)
     private var leaseId: String = ""
     private var revision: Long = -1
 
@@ -44,6 +45,7 @@ class BleSnapHeaterRepository(
     }
 
     private fun rememberControl(value: HeaterSnapshot): HeaterSnapshot {
+        requireDeviceId(value.deviceId, expectedDevice)
         revision = value.controlStateRevision
         if (value.controlOwner == "ble") {
             if (value.controlLeaseId.isNotBlank()) leaseId = value.controlLeaseId
@@ -66,7 +68,7 @@ class BleSnapHeaterRepository(
         rememberControl(client.writeControl(JSONObject().put("virtual_door_ack", detectedMs).toString()).toBleSnapshot())
     }
     override fun setVirtualDoorDetection(enabled: Boolean): HeaterSnapshot =
-        command(JSONObject().put("virtual_door_detection_enabled", enabled).put("takeover", true))
+        command(JSONObject().put("virtual_door_detection_enabled", enabled))
 
     override fun provisionRestToken(token: String) {
         require(token.length in 16..64)
@@ -93,7 +95,7 @@ class BleSnapHeaterRepository(
 
     override fun applySettings(snapshot: HeaterSnapshot): HeaterSnapshot = command(snapshot.jobPayload())
 
-    override fun savePreferences(snapshot: HeaterSnapshot): HeaterSnapshot = command(snapshot.preferencesPayload().put("takeover", true))
+    override fun savePreferences(snapshot: HeaterSnapshot): HeaterSnapshot = command(snapshot.preferencesPayload())
     override fun schedulePreheat(snapshot: HeaterSnapshot): HeaterSnapshot = command(snapshot.schedulePayload())
 
     override fun applySafety(snapshot: HeaterSnapshot, armLatch: Boolean, disarmLatch: Boolean): HeaterSnapshot {
@@ -122,8 +124,10 @@ private fun safeStopPayload(): JSONObject =
         .put("cancel_tempering", true)
         .put("disarm_output_safety_latch", true)
 
-private fun JSONObject.toBleSnapshot(): HeaterSnapshot {
-    val control = optJSONObject("control") ?: JSONObject()
+internal fun JSONObject.toBleSnapshot(): HeaterSnapshot {
+    requireDevice(this,"")
+    val control = getJSONObject("control")
+    require(opt("on") is Boolean && opt("h") is Boolean && validRevision(control))
     val mode = firmwareModeToAppMode(
         workOn = if (has("on")) optBoolean("on") else null,
         workMode = optInt("m", 1),
@@ -139,6 +143,8 @@ private fun JSONObject.toBleSnapshot(): HeaterSnapshot {
     val safetyScore = optInt("safe", 0)
 
     return HeaterSnapshot(
+        stopConfirmed = opt("on") == false && opt("h") == false,
+        sensorIdentityCandidate = optInt("sensor_identity_candidate",0),
         settingsPersistenceKnown=has("settings_pending") && has("settings_persist_ok"),
         settingsPending=optBoolean("settings_pending",false),
         settingsPersistOk=optBoolean("settings_persist_ok",false),
@@ -210,6 +216,7 @@ private fun JSONObject.toBleSnapshot(): HeaterSnapshot {
         heaterWearPct = optInt("wear", 0),
         estimatedEnergyWh = optDouble("wh", 0.0).toInt(),
         hardwareMapName = "panda_breath_accepted",
+        fanTriacControl = optBoolean("fan_build", false),
         zeroCrossSignalPresent = optBoolean("zc", false),
         zeroCrossEdgesPerSec = optInt("zcr", 0),
         zeroCrossLastPeriodUs = optInt("zcp", 0),

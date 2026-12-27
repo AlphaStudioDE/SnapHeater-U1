@@ -1,4 +1,4 @@
-"""Exercise the production provider exchange with a simulated Fluid endpoint and clock."""
+"""Exercise the production provider exchange with a simulated FluidU1 endpoint and clock."""
 import unittest
 import test_audit_regressions as audit
 from test_audit_regressions import COMMON, function, source

@@ -1,3 +1,5 @@
+> **Archive.** This note describes an earlier revision. For 1.0.2 use the [current documentation](README.md), [control contract](APP_CONTROL_CONTRACT.md) and [installation guide](INSTALL_1.0.2.md).
+
 # Pause, local history, usage counters and Android tools
 
 Local implementation update, 2026-09-06. No publication or hardware flashing

@@ -14,7 +14,8 @@
 #include "settings_deferred.h"
 #include "command_validation.h"
 #include "json_guard.h"
-#include "job_commands.h"
+#include "transport_policy.h"
+#include "ble_frames.h"
 #include "event_log.h"
 #include "heater.h"
 #include "safety_latch.h"
@@ -58,6 +59,7 @@ static uint8_t g_own_addr_type;
 static char *g_history_payload;
 static const ble_uuid128_t g_history_uuid = BLE_UUID128_INIT(0x31,0x55,0x48,0x53,0x4F,0x2F,0x1E,0x9A,0x2D,0x4C,0x6F,0x4A,0x04,0x10,0x2F,0x7B);
 static const ble_uuid128_t g_events_uuid = BLE_UUID128_INIT(0x31,0x55,0x48,0x53,0x4F,0x2F,0x1E,0x9A,0x2D,0x4C,0x6F,0x4A,0x05,0x10,0x2F,0x7B);
+static const ble_uuid128_t g_pages_uuid = BLE_UUID128_INIT(0x31,0x55,0x48,0x53,0x4F,0x2F,0x1E,0x9A,0x2D,0x4C,0x6F,0x4A,0x06,0x10,0x2F,0x7B);
 static uint16_t g_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t g_status_val_handle;
 static bool g_ble_unlocked = false;
@@ -124,89 +126,21 @@ static bool has_control_fields(cJSON *root) {
     return false;
 }
 
-static bool has_energy_control_field(cJSON *root) {
-    static const char *const names[] = {
-        "work_on", "work_mode", "set_temp", "safe_stop", "emergency_stop", "pause_job",
-        "isrunning", "preheat_running", "dryout_running", "health_test_running",
-        "scheduled_preheat_enabled", "keep_warm_active", "pickup_active",
-        "tempering_enabled", "clear_heater_fault"
-    };
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
-        if (cJSON_GetObjectItemCaseSensitive(root, names[i])) return true;
-    return false;
-}
-
-static bool has_session_mutation(cJSON *root) {
-    for (cJSON *item = root ? root->child : NULL; item; item = item->next) {
-        const char *name = item->string;
-        if (!name) continue;
-        if (strcmp(name, "lease_id") != 0 &&
-            strcmp(name, "expected_revision") != 0 &&
-            strcmp(name, "takeover") != 0) return true;
-    }
-    return false;
-}
-
-static uint32_t requested_revision(cJSON *root) {
-    cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "expected_revision");
-    return cJSON_IsNumber(item) && item->valuedouble >= 0.0 &&
-           item->valuedouble < (double)UINT32_MAX &&
-           item->valuedouble == (double)(uint32_t)item->valuedouble
-        ? (uint32_t)item->valuedouble : SHU1_CONTROL_REVISION_ANY;
-}
-
-static bool has_valid_revision(cJSON *root) {
-    return requested_revision(root) != SHU1_CONTROL_REVISION_ANY;
-}
-
-static const char *requested_lease(cJSON *root) {
-    cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "lease_id");
-    return cJSON_IsString(item) ? item->valuestring : NULL;
-}
-
-static void apply_safe_stop(shu1_settings_t *st) {
-    st->user_paused = false;
-    st->user_pause_started_ms = 0;
-    st->work_on = false;
-    st->drying_running = false;
-    st->drying_end_ms = 0;
-    st->preheat_running = false;
-    st->preheat_phase = SHU1_PREHEAT_IDLE;
-    st->preheat_hold_start_ms = 0;
-    st->preheat_end_ms = 0;
-    st->preheat_complete_pending = false;
-    st->dryout_running = false;
-    st->dryout_end_ms = 0;
-    st->dryout_complete_pending = false;
-    st->health_test_running = false;
-    st->health_test_phase = SHU1_HEALTH_IDLE;
-    st->health_test_result = SHU1_HEALTH_RESULT_ABORTED;
-    st->health_test_complete_pending = false;
-    st->tempering_enabled = false;
-    st->tempering_phase = SHU1_TEMPERING_IDLE;
-    st->tempering_start_ms = 0;
-    st->tempering_end_ms = 0;
-    st->tempering_current_target_c = 0;
-    st->tempering_complete_pending = false;
-    st->scheduled_preheat_enabled = false;
-    st->scheduled_preheat_start_ms = 0;
-    st->scheduled_preheat_started_pending = false;
-    st->keep_warm_active = false;
-    st->keep_warm_end_ms = 0;
-    st->pickup_active = false;
-    st->pickup_pending = false;
-    st->session_started_ms = 0;
-    st->output_safety_latch_armed = false;
-    st->work_mode = SHU1_MODE_AUTO;
-}
-
 static void build_status_json(char *buf, size_t len, bool diagnostics) {
     shu1_state_t *stp = calloc(1, sizeof(*stp));
     if (!stp) {
         snprintf(buf, len, "{\"v\":\"%s\",\"err\":\"oom\"}", SHU1_FW_VERSION);
         return;
     }
-    shu1_state_get(stp);
+    shu1_control_snapshot_t ctl;
+    char lease[SHU1_LEASE_ID_LEN + 1] = {0};
+    {
+        SHU1_CONTROL_GUARD(snapshot_guard);
+        shu1_state_get(stp);
+        shu1_control_snapshot(&ctl);
+        if (g_ble_unlocked && g_ble_lease_proven && ctl.owner == SHU1_CONTROL_BLE)
+            shu1_control_lease_get_id_for(SHU1_CONTROL_BLE, lease, sizeof(lease));
+    }
 #define st (*stp)
     int64_t now_ms = esp_timer_get_time() / 1000;
     const int64_t job_now_ms=st.settings.user_paused ? st.settings.user_pause_started_ms : now_ms;
@@ -244,6 +178,7 @@ static void build_status_json(char *buf, size_t len, bool diagnostics) {
         if (json_ok) json_ok = cJSON_AddNumberToObject(json, "sensor_freeze_warning_ms", (double)st.runtime.sensor_freeze_warning_ms) != NULL;
         if (json_ok) json_ok = cJSON_AddNumberToObject(json, "sensor_freeze_remaining_s", st.runtime.sensor_freeze_remaining_s) != NULL;
         if (json_ok) json_ok = cJSON_AddNumberToObject(json, "sensor_freeze_mask", st.runtime.sensor_freeze_mask) != NULL;
+        if (json_ok) json_ok = cJSON_AddBoolToObject(json, "fan_build", CONFIG_SHU1_ENABLE_FAN_TRIAC_CONTROL) != NULL;
         if (json_ok) json_ok = cJSON_AddNumberToObject(json, "sensor_identity_candidate", st.runtime.sensor_identity_candidate) != NULL;
         if (json_ok) json_ok = cJSON_AddNumberToObject(json, "m", st.settings.work_mode) != NULL;
         if (json_ok) json_ok = shu1_wifi_status_json(json);
@@ -292,7 +227,7 @@ static void build_status_json(char *buf, size_t len, bool diagnostics) {
         if (json_ok) json_ok = cJSON_AddNumberToObject(json, "safe", st.runtime.safety_score) != NULL;
         if (json_ok) json_ok = cJSON_AddBoolToObject(json, "mr", st.printer.moonraker_connected) != NULL;
         if (json_ok) json_ok = cJSON_AddBoolToObject(json, "pr_ready", !shu1_device_config_restart_required() && st.printer.moonraker_connected &&
-            st.printer.klippy_ready && st.printer.subscribed && st.printer.last_update_ms > 0 &&
+            st.printer.klippy_ready && st.printer.subscribed && !strcmp(st.printer.webhooks_state,"ready") && st.printer.last_update_ms > 0 &&
             now_ms >= st.printer.last_update_ms && now_ms - st.printer.last_update_ms <= SHU1_PRINTER_STALE_MS) != NULL;
         if (json_ok) json_ok = cJSON_AddStringToObject(json, "ps", st.printer.normalized_state) != NULL;
         if (json_ok) json_ok = cJSON_AddNumberToObject(json, "p", st.printer.print_progress) != NULL;
@@ -406,11 +341,6 @@ static void build_status_json(char *buf, size_t len, bool diagnostics) {
         if (json_ok) json_ok = cJSON_AddStringToObject(json_child_3, "u1_chamber_obj", st.printer.u1_chamber_object) != NULL;
         if (json_ok) json_ok = cJSON_AddNumberToObject(json, "event_count", (unsigned)shu1_event_log_count()) != NULL;
     }
-    shu1_control_snapshot_t ctl;
-    char lease[SHU1_LEASE_ID_LEN + 1] = {0};
-    shu1_control_snapshot(&ctl);
-    if (g_ble_unlocked && g_ble_lease_proven && ctl.owner == SHU1_CONTROL_BLE)
-        shu1_control_lease_get_id_for(SHU1_CONTROL_BLE, lease, sizeof(lease));
     cJSON *control = json_ok ? cJSON_AddObjectToObject(json, "control") : NULL;
     if (!control) json_ok = false;
     if (json_ok) json_ok = cJSON_AddStringToObject(control, "owner", shu1_control_source_str(ctl.owner)) != NULL;
@@ -429,21 +359,14 @@ static void build_status_json(char *buf, size_t len, bool diagnostics) {
 }
 
 static int append_string(struct os_mbuf *om, const char *s) {
+    if (strlen(s) > SHU1_FRAME_MAX) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     return os_mbuf_append(om, s, strlen(s)) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
 }
 
 static void notify_status(void) {
     if (g_conn_handle == BLE_HS_CONN_HANDLE_NONE || g_status_val_handle == 0) return;
-    char *payload = calloc(1, CONFIG_SHU1_BLE_MAX_READ_BYTES);
-    if (!payload) return;
-    build_status_json(payload, CONFIG_SHU1_BLE_MAX_READ_BYTES, false);
-    // ATT notifications cannot carry an arbitrarily long JSON value.
-    // Clients receive a change hint and obtain the complete value through a GATT read.
-    uint16_t mtu = ble_att_mtu(g_conn_handle);
-    if (mtu <= 3 || strlen(payload) > (size_t)(mtu - 3))
-        snprintf(payload, CONFIG_SHU1_BLE_MAX_READ_BYTES, "{\"read\":true}");
-    struct os_mbuf *om = ble_hs_mbuf_from_flat(payload, strlen(payload));
-    free(payload);
+    static const char hint[] = "{\"read\":true}";
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(hint, sizeof(hint)-1);
     if (!om) return;
     int rc = ble_gatts_notify_custom(g_conn_handle, g_status_val_handle, om);
     if (rc != 0) ESP_LOGD(TAG, "status notify skipped/failed rc=%d", rc);
@@ -466,21 +389,9 @@ static void apply_drying_start_stop(shu1_settings_t *st, bool requested_running)
     }
 }
 
-static int handle_control_write(struct ble_gatt_access_ctxt *ctxt) {
-    int len = OS_MBUF_PKTLEN(ctxt->om);
-    if (len <= 0 || len > CONFIG_SHU1_BLE_MAX_WRITE_BYTES) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
-
-    char *buf = calloc(1, len + 1);
-    if (!buf) return BLE_ATT_ERR_INSUFFICIENT_RES;
-    int rc = ble_hs_mbuf_to_flat(ctxt->om, buf, len, NULL);
-    if (rc != 0) {
-        free(buf);
-        return BLE_ATT_ERR_UNLIKELY;
-    }
-
+static int handle_control_write(char *buf, int len) {
     // ATT length excludes our terminator. Reject hidden suffixes before admission.
     cJSON *root = memchr(buf, 0, (size_t)len) ? NULL : shu1_json_parse(buf);
-    free(buf);
     if (!root) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
 
     SHU1_CONTROL_GUARD(policy_guard);
@@ -507,6 +418,7 @@ static int handle_control_write(struct ble_gatt_access_ctxt *ctxt) {
 #endif
 
     if (shu1_stop_requested(root)) {
+        shu1_heater_cut_power();
         shu1_settings_t stopped=shu1_state_get_settings();
         if(cJSON_IsTrue(cJSON_GetObjectItem(root,"emergency_stop")))
             shu1_safety_latch_trip_volatile(SHU1_HEATER_PANIC_OFF);
@@ -672,6 +584,7 @@ static int handle_control_write(struct ble_gatt_access_ctxt *ctxt) {
         }
         shu1_control_release_any();
         g_ble_lease_proven = false;
+        shu1_heater_cut_power();
         apply_safe_stop(&st);
         shu1_state_update_settings_command(&st);
         shu1_safety_latch_request_clear();
@@ -691,6 +604,7 @@ static int handle_control_write(struct ble_gatt_access_ctxt *ctxt) {
         cJSON_IsFalse(cJSON_GetObjectItem(root, "work_on")) || emergency_stop) {
         shu1_control_release_any();
         g_ble_lease_proven = false;
+        shu1_heater_cut_power();
         apply_safe_stop(&st);
         shu1_state_update_settings_command(&st);
         shu1_safety_wake();
@@ -935,45 +849,21 @@ static int handle_control_write(struct ble_gatt_access_ctxt *ctxt) {
         cJSON_Delete(root);
         return BLE_ATT_ERR_UNLIKELY;
     }
-    const bool energy_command = has_energy_control_field(root);
-    const bool session_mutation = has_session_mutation(root);
-    shu1_control_snapshot_t ctl;
-    shu1_control_snapshot(&ctl);
-    if (energy_command && !st.work_on && !st.scheduled_preheat_enabled) {
-        shu1_control_release_any();
-        g_ble_lease_proven = false;
-    } else if (session_mutation && (st.work_on || st.scheduled_preheat_enabled || ctl.owner != SHU1_CONTROL_NONE)) {
-        if (!has_valid_revision(root)) {
-            g_ble_lease_proven = false;
-            shu1_control_guard_end(&policy_guard);
-            cJSON_Delete(root);
-            return BLE_ATT_ERR_UNLIKELY;
-        }
-        bool takeover = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "takeover"));
-        char issued_lease[SHU1_LEASE_ID_LEN + 1];
-        shu1_control_result_t result;
-        if (!was_work_on || ctl.owner == SHU1_CONTROL_NONE) {
-            result = shu1_control_claim(SHU1_CONTROL_BLE, takeover || !was_work_on,
-                                        requested_revision(root), issued_lease);
-        } else if (ctl.owner == SHU1_CONTROL_BLE) {
-            result = shu1_control_authorize(SHU1_CONTROL_BLE, requested_lease(root),
-                                            requested_revision(root));
-        } else if (takeover) {
-            result = shu1_control_claim(SHU1_CONTROL_BLE, true,
-                                        requested_revision(root), issued_lease);
-        } else {
-            result = SHU1_CONTROL_BUSY;
-        }
-        if (result != SHU1_CONTROL_OK) {
-            g_ble_lease_proven = false;
-            shu1_control_guard_end(&policy_guard);
-            cJSON_Delete(root);
-            return result == SHU1_CONTROL_STALE ? BLE_ATT_ERR_UNLIKELY
-                                                : BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
-        }
-        g_ble_lease_proven = true;
+    if (!shu1_job_consistent(&st, root)) {
+        shu1_control_guard_end(&policy_guard);
+        cJSON_Delete(root);
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     }
-
+    const bool preferences = shu1_preference_only(root);
+    char issued_lease[SHU1_LEASE_ID_LEN + 1] = {0};
+    const shu1_control_result_t result = shu1_admit_command(root, SHU1_CONTROL_BLE,
+        &st, was_work_on, preferences, issued_lease, &g_ble_lease_proven);
+    if (result != SHU1_CONTROL_OK) {
+        shu1_control_guard_end(&policy_guard);
+        cJSON_Delete(root);
+        return result == SHU1_CONTROL_STALE ? BLE_ATT_ERR_UNLIKELY
+                                            : BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+    }
     // Calibration is idle-only and all ownership/revision checks have passed.
     esp_err_t calibration_error = ESP_OK;
     if(calibration) {
@@ -1011,7 +901,8 @@ static int handle_control_write(struct ble_gatt_access_ctxt *ctxt) {
         cJSON_Delete(root);
         return BLE_ATT_ERR_UNLIKELY;
     }
-    shu1_state_update_settings_command(&st);
+    if (preferences) shu1_state_update_settings(&st);
+    else shu1_state_update_settings_command(&st);
     shu1_safety_wake();
     shu1_control_guard_end(&policy_guard);
 
@@ -1020,24 +911,142 @@ static int handle_control_write(struct ble_gatt_access_ctxt *ctxt) {
     return 0;
 }
 
+// NimBLE serializes ATT access on its host task. Dispatch synchronously so
+// authorization errors reach the writer, and never leave queued jobs after an
+// ATT return. Only the worker runs service operations (NVS, factory reset).
+static SemaphoreHandle_t command_ready, command_done, advertising_ready;
+static char *pending_write;
+static int pending_length;
+static int command_result;
+
+static void ble_command_task(void *arg) {
+    (void)arg;
+    for (;;) {
+        xSemaphoreTake(command_ready, portMAX_DELAY);
+        command_result = handle_control_write(pending_write, pending_length);
+        xSemaphoreGive(command_done);
+    }
+}
+
+static shu1_assembly_t assembly;
+static char *snapshot;
+static uint8_t frame[SHU1_FRAME_MAX];
+static unsigned frame_size, read_id, read_kind, read_after, next_offset;
+static char basic[256];
+
+static void clear_transfer(void) {
+    free(snapshot); snapshot=NULL;
+    frame_size=read_id=read_kind=read_after=next_offset=0;
+    shu1_reset_assembly(&assembly);
+    basic[0]=0;
+}
+
+static int dispatch_command(char *data, int len) {
+    basic[0]=0;
+    pending_write=data;
+    pending_length=len;
+    xSemaphoreGive(command_ready);
+    xSemaphoreTake(command_done, portMAX_DELAY);
+    pending_write=NULL;
+    return command_result;
+}
+
+static int prepare_page(uint16_t conn, const uint8_t *p, size_t n) {
+    frame_size=0;
+    if (n!=12 || p[0]!=SHU1_FRAME_MAGIC || !shu1_get16(p+2)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    unsigned kind=p[1], id=shu1_get16(p+2), off=shu1_get16(p+4);
+    uint32_t after=shu1_get16(p+8) | ((uint32_t)shu1_get16(p+10)<<16);
+    if (!off) {
+        clear_transfer();
+        snapshot=calloc(1,CONFIG_SHU1_BLE_MAX_READ_BYTES);
+        if (!snapshot) return BLE_ATT_ERR_INSUFFICIENT_RES;
+        if (kind==1 || kind==3) build_status_json(snapshot,CONFIG_SHU1_BLE_MAX_READ_BYTES,kind==3);
+        else {
+            cJSON *root=kind==4?shu1_recorder_page(after):kind==5?shu1_event_notifications():NULL;
+            bool ok=root && cJSON_PrintPreallocated(root,snapshot,CONFIG_SHU1_BLE_MAX_READ_BYTES,false);
+            cJSON_Delete(root);
+            if (!ok) {clear_transfer();return BLE_ATT_ERR_INSUFFICIENT_RES;}
+        }
+        read_id=id;read_kind=kind;read_after=after;
+    }
+    if (!snapshot || id!=read_id || kind!=read_kind || after!=read_after || off!=next_offset)
+        return BLE_ATT_ERR_UNLIKELY;
+    unsigned total=strlen(snapshot);
+    if (off>=total || (off && shu1_get16(p+6)!=total)) return BLE_ATT_ERR_UNLIKELY;
+    unsigned payload=shu1_page_length(ble_att_mtu(conn),total-off);
+    if (!payload) return BLE_ATT_ERR_UNLIKELY;
+    memcpy(frame,p,SHU1_FRAME_HEADER);
+    shu1_put16(frame+6,total);
+    memcpy(frame+SHU1_FRAME_HEADER,snapshot+off,payload);
+    frame_size=SHU1_FRAME_HEADER+payload;
+    next_offset=off+payload;
+    return 0;
+}
+
+static int transfer_write(uint16_t conn, struct ble_gatt_access_ctxt *ctxt, bool framed) {
+    uint8_t bytes[SHU1_FRAME_MAX+1];
+    size_t n=OS_MBUF_PKTLEN(ctxt->om);
+    if (!n || n>SHU1_FRAME_MAX || ble_hs_mbuf_to_flat(ctxt->om,bytes,n,NULL)!=0) {
+        clear_transfer();
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    }
+    if (!framed) {
+        clear_transfer(); // a direct STOP supersedes any incomplete transaction
+        if (n>CONFIG_SHU1_BLE_MAX_WRITE_BYTES) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        bytes[n]=0;
+        return dispatch_command((char *)bytes,n);
+    }
+    if (n>=2 && bytes[1]!=0) {
+        shu1_reset_assembly(&assembly);
+        return prepare_page(conn,bytes,n);
+    }
+    frame_size=0;
+    int complete=shu1_assemble(&assembly,bytes,n);
+    if (complete<0) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    if (!complete) return 0;
+    int result=dispatch_command((char *)assembly.body,assembly.used);
+    clear_transfer();
+    return result;
+}
+
 static int gatt_access_cb(uint16_t conn_handle, uint16_t attr_handle,
                           struct ble_gatt_access_ctxt *ctxt, void *arg) {
     (void)conn_handle;
     (void)attr_handle;
     uintptr_t chr = (uintptr_t)arg;
+    if (conn_handle!=g_conn_handle || conn_handle==BLE_HS_CONN_HANDLE_NONE) return BLE_ATT_ERR_UNLIKELY;
+    if (ctxt->op==BLE_GATT_ACCESS_OP_WRITE_CHR && (chr==2 || chr==6))
+        return transfer_write(conn_handle,ctxt,chr==6);
+    if (ctxt->op==BLE_GATT_ACCESS_OP_READ_CHR && chr==6) {
+        if (!frame_size) return BLE_ATT_ERR_UNLIKELY;
+        return os_mbuf_append(ctxt->om,frame,frame_size)==0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+    }
 
     if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
         char *payload = calloc(1, CONFIG_SHU1_BLE_MAX_READ_BYTES);
         if (!payload) return BLE_ATT_ERR_INSUFFICIENT_RES;
         if (chr == 1) {
-            build_status_json(payload, CONFIG_SHU1_BLE_MAX_READ_BYTES, false);
-        } else if (chr == 3) {
-            build_status_json(payload, CONFIG_SHU1_BLE_MAX_READ_BYTES, true);
-        } else if (chr == 5) {
-            cJSON *events=shu1_event_notifications();
-            bool ok=events && cJSON_PrintPreallocated(events,payload,CONFIG_SHU1_BLE_MAX_READ_BYTES,false);
-            cJSON_Delete(events);
-            if(!ok) {free(payload);return BLE_ATT_ERR_INSUFFICIENT_RES;}
+            // Frozen across Read Blob offsets. A new read at zero fetches a fresh summary.
+            if (!ctxt->offset || !basic[0]) {
+                char id[13];shu1_device_id(id,sizeof(id));
+                shu1_control_snapshot_t ctl;
+                shu1_state_t *state=malloc(sizeof(*state));
+                if (!state) {free(payload);return BLE_ATT_ERR_INSUFFICIENT_RES;}
+                {
+                    SHU1_CONTROL_GUARD(guard);
+                    shu1_state_get(state);
+                    shu1_control_snapshot(&ctl);
+                }
+                snprintf(basic,sizeof(basic),"{\"v\":\"%s\",\"pages\":1,\"device_id\":\"%s\","
+                    "\"revision\":%lu,\"on\":%s,\"h\":%s,\"f\":%s,\"err\":\"%s\"}",
+                    SHU1_FW_VERSION,id,(unsigned long)ctl.revision,state->settings.work_on?"true":"false",
+                    state->runtime.heater_output_on?"true":"false",state->runtime.fan_output_on?"true":"false",
+                    shu1_heater_fault_str(state->runtime.heater_fault));
+                free(state);
+            }
+            snprintf(payload,CONFIG_SHU1_BLE_MAX_READ_BYTES,"%s",basic);
+        } else if (chr == 3 || chr == 5) {
+            snprintf(payload,CONFIG_SHU1_BLE_MAX_READ_BYTES,"{\"pages\":1,\"kind\":%u}",(unsigned)chr);
         } else if (chr == 4) {
             if(conn_handle!=g_conn_handle) {free(payload);return BLE_ATT_ERR_UNLIKELY;}
             // All long-read fragments use the snapshot frozen by the cursor write.
@@ -1069,11 +1078,6 @@ static int gatt_access_cb(uint16_t conn_handle, uint16_t attr_handle,
         g_history_payload=snapshot;
         return 0;
     }
-    if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR && chr == 2) {
-        ESP_LOGD(TAG, "BLE write control len=%u", (unsigned)OS_MBUF_PKTLEN(ctxt->om));
-        return handle_control_write(ctxt);
-    }
-
     return BLE_ATT_ERR_UNLIKELY;
 }
 
@@ -1109,6 +1113,12 @@ static const struct ble_gatt_chr_def g_ble_chars[] = {
         .arg = (void *)3,
         .flags = BLE_GATT_CHR_F_READ,
     },
+    {
+        .uuid = &g_pages_uuid.u,
+        .access_cb = gatt_access_cb,
+        .arg = (void *)6,
+        .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE,
+    },
     {0}
 };
 
@@ -1122,6 +1132,8 @@ static const struct ble_gatt_svc_def g_ble_svcs[] = {
 };
 
 static void ble_on_reset(int reason) {
+    clear_transfer();
+    g_conn_handle=BLE_HS_CONN_HANDLE_NONE;
     ESP_LOGE(TAG, "BLE reset reason=%d", reason);
 }
 
@@ -1167,13 +1179,17 @@ static void ble_advertise(void) {
 
     rc = ble_gap_adv_start(g_own_addr_type, NULL, BLE_HS_FOREVER, &adv_params, ble_gap_event, NULL);
     if (rc != 0) ESP_LOGE(TAG, "adv start failed rc=%d", rc);
-    else ESP_LOGI(TAG, "BLE advertising as %s", CONFIG_SHU1_BLE_DEVICE_NAME);
+    else {
+        xSemaphoreGive(advertising_ready);
+        ESP_LOGI(TAG, "BLE advertising as %s", CONFIG_SHU1_BLE_DEVICE_NAME);
+    }
 }
 
 static int ble_gap_event(struct ble_gap_event *event, void *arg) {
     (void)arg;
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
+        clear_transfer();
         if (event->connect.status == 0) {
             g_conn_handle = event->connect.conn_handle;
             free(g_history_payload);g_history_payload=NULL;
@@ -1188,6 +1204,7 @@ static int ble_gap_event(struct ble_gap_event *event, void *arg) {
         return 0;
 
     case BLE_GAP_EVENT_DISCONNECT:
+        clear_transfer();
         free(g_history_payload);g_history_payload=NULL;
         ESP_LOGI(TAG, "BLE disconnected reason=%d", event->disconnect.reason);
         g_conn_handle = BLE_HS_CONN_HANDLE_NONE;
@@ -1253,7 +1270,7 @@ esp_err_t shu1_ble_start(void) {
 
     ble_svc_gap_init();
     ble_svc_gatt_init();
-    ble_svc_gap_device_name_set(CONFIG_SHU1_BLE_DEVICE_NAME);
+    if (ble_svc_gap_device_name_set(CONFIG_SHU1_BLE_DEVICE_NAME) != 0) return ESP_FAIL;
 
     rc = ble_gatts_count_cfg(g_ble_svcs);
     if (rc != 0) {
@@ -1266,9 +1283,15 @@ esp_err_t shu1_ble_start(void) {
         return ESP_FAIL;
     }
 
+    command_ready = xSemaphoreCreateBinary();
+    command_done = xSemaphoreCreateBinary();
+    advertising_ready = xSemaphoreCreateBinary();
+    if (!command_ready || !command_done || !advertising_ready ||
+        xTaskCreate(ble_command_task, "shu1_ble_cmd", 8192, NULL, 5, NULL) != pdPASS ||
+        xTaskCreate(ble_notify_task, "shu1_ble_notify", 6144, NULL, 4, NULL) != pdPASS)
+        return ESP_ERR_NO_MEM;
     nimble_port_freertos_init(ble_host_task);
-    xTaskCreate(ble_notify_task, "shu1_ble_notify", 8192, NULL, 4, NULL);
-    return ESP_OK;
+    return xSemaphoreTake(advertising_ready, pdMS_TO_TICKS(3500)) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
 void shu1_ble_notify_status_now(void) {

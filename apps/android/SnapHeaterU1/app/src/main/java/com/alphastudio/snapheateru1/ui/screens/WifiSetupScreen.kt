@@ -22,7 +22,7 @@ fun WifiSetupScreen(wifi: WifiSetupStatus, ble: Boolean, healthy: Boolean,
     onContinue: () -> Unit, onSkip: () -> Unit, onReconnect: () -> Unit) {
     var ssid by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var seconds by remember { mutableStateOf(0) }
+    var seconds by remember { mutableIntStateOf(0) }
     val waiting = pending || (wifi.busy && wifi.phase in listOf("scanning", "connecting"))
     LaunchedEffect(wifi.operation, waiting) {
         seconds = 0

@@ -20,7 +20,7 @@ import java.util.Locale
 @Composable
 fun PreviewHistoryScreen() {
     val end = remember { System.currentTimeMillis() }
-    var hours by rememberSaveable { mutableStateOf(2) }
+    var hours by rememberSaveable { mutableIntStateOf(2) }
     val points = remember(end, hours) { previewTemperaturePoints(end, hours) }
     ScreenColumn {
         Text(stringResource(R.string.history_title), style = MaterialTheme.typography.headlineMedium)

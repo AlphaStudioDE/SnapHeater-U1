@@ -19,7 +19,7 @@ class SafetyIntegrationTest(unittest.TestCase):
         for file in ("main/api_server.c", "main/ble_control.c"):
             text = source(file)
             self.assertIn("SHU1_CONTROL_GUARD(policy_guard)", text)
-            self.assertLess(text.index("shu1_control_authorize("), text.index("shu1_ntc_set_offset_c("))
+            self.assertLess(text.index("shu1_admit_command("), text.index("shu1_ntc_set_offset_c("))
             self.assertIn("calibration && !stopping", text)
             self.assertNotIn("shu1_heater_force_off();", text)
 
@@ -49,7 +49,10 @@ class SafetyIntegrationTest(unittest.TestCase):
         self.assertIn("!shu1_control_schedule_allowed()", safety)
         self.assertIn("(st.work_on || st.scheduled_preheat_enabled)", safety)
         for file in ("main/api_server.c", "main/ble_control.c"):
-            self.assertIn("!st.work_on && !st.scheduled_preheat_enabled", source(file))
+            self.assertIn("shu1_admit_command(root,", source(file))
+        policy = source("main/transport_policy.h")
+        self.assertIn("const bool active = st->work_on || st->scheduled_preheat_enabled", policy)
+        self.assertIn("if (!active && has_energy_control_field(root))", policy)
         panel = source("main/physical_controls.c")
         dry = panel.split("static void start_dry_mode", 1)[1].split("\nstatic ", 1)[0]
         self.assertIn("st.drying_end_ms =", dry)

@@ -1,43 +1,29 @@
-# Offline tests
+# Offline verification for 1.0.2
 
-Before Python unittest discovery, run Android `gradlew testDebugUnitTest` in
-`apps/android/SnapHeaterU1`. This generates the real Kotlin command fixtures
-consumed by the firmware parser integration test. See
-[the app control contract](APP_CONTROL_CONTRACT.md).
+Use [the build guide](TESTER_BUILD.md) first. The Android tests generate Kotlin payload fixtures for the firmware parser tests. Keep the ESP-IDF environment active and use a native Clang for host tests.
 
-The current default configuration is a functional experimental tester build
-with actuator support enabled. Building/testing offline does not flash a device.
-See [tester build instructions](TESTER_BUILD.md) for isolated configuration.
-Set SHU1_TEST_CONFIG to build-panda-tester/config to run the control-loop
-simulation against its generated configuration.
-
-The full host suite currently uses Windows mutex stubs. Use Python 3, native
-Clang, and an activated ESP-IDF 5.3.5 environment with IDF_PATH set.
-Set CC to your clang executable if it is not on PATH.
-
-Build the default ESP32-C3 configuration first:
-
-```powershell
-idf.py set-target esp32c3
-idf.py build
+```sh
+export CC=clang SHU1_TEST_CONFIG=build-102/config
+python -B -m unittest discover -s tests -p 'test_*.py' -v
+clang -std=c11 -Wall -Wextra -Werror -Itests/stubs -Imain main/control_lease.c tests/control_arbiter_host_test.c -o build-102/arbiter
+build-102/arbiter
+bash tests/check_ota_contract.sh
+python tools/check_stack.py --build build-102
 ```
 
-The full-loop simulation expects generated configuration under
-build-heater-compile-test/config. Generate that separate compile-only build
-using sdkconfig.defaults and sdkconfig.panda-safe.defaults, with
-CONFIG_SHU1_ENABLE_HEATER_OUTPUT=y in that isolated build's menuconfig.
-This configuration is for compilation and offline simulation only; do not flash it.
+In PowerShell set `$env:CC` and `$env:SHU1_TEST_CONFIG` and use the same Python commands. The Windows concurrency test additionally compiles `tests/safety_state_host_test.c` with actual mutexes and production control sources.
 
-```powershell
-idf.py -B build-heater-compile-test -D SDKCONFIG=sdkconfig.compile-test -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.panda-safe.defaults" menuconfig
-idf.py -B build-heater-compile-test -D SDKCONFIG=sdkconfig.compile-test build
-python -m unittest discover -s tests -p "test_*.py" -v
-./tests/run_safety_host_test.ps1 -Compiler clang
-```
+## 1.0.2 regression set
 
-Tests use production logic with simulated ADC, GPIO, time and persistence.
-They do not contact a device. Boot-selection tests extract the installed SDK's
-selector, not proprietary firmware. Run from the repository root.
+The baseline contains 126 Python tests, including one test running 97 control scenarios, plus 35 Kotlin unit tests. Additional checks cover real Windows mutexes, the control arbiter and the OTA contract. Always read the current run's reports when the suite changes.
 
-The separate [HIL runner](HIL.md) contacts a device and is not part of the offline
-test command. Do not run it as an automatic publication check.
+## Review criteria
+
+- Run the full Python suite, including production-loop simulations, boot selection, OTA integrity, thermal limits, pressure on the event buffer, BLE fragmentation and interruption. Require every subtest to pass.
+- Review Android unit tests, lint and all localization keys. Confirm the tester app's preview flag is false and compare version code, app ID and APK certificate.
+- The stack checker sums selected ESP-IDF compiler `.su` frames and requires 2,048 bytes of remaining budget. A missing frame is a review failure. These lower bounds omit some frames, interrupts and library calls. Measure the actual high-water marks separately.
+- Check the ZIP, internal payload checksums, BIN/ELF relationship and commit identity. [Automated checks](../.github/workflows/verify.yml) run without publication or device access.
+
+## Checks outside CI
+
+Verify small-screen layouts, large text, rotation, process death, two saved devices, Android background delivery, interrupted STOP and OTA over real BLE and LAN. Confirm uncertain operations stay unconfirmed and ON is never automatically repeated. Test printer pause, cancellation, completion and provider expiry on the paired system. Use [bench procedures](HIL.md) and [electrical acceptance criteria](SAFETY_STATUS.md) separately.
