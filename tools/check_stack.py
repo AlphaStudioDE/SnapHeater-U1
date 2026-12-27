@@ -4,6 +4,8 @@ The .su files cover project frames. The reserve is for library calls and
 interrupts. These are lower bounds, never measured high-water marks.
 """
 import argparse
+import json
+import subprocess
 from pathlib import Path
 import re
 
@@ -21,6 +23,26 @@ def stack_frames(build):
                 raise ValueError(f"unbounded dynamic stack in {origin}")
             sizes[func] = max(sizes.get(func, 0), int(size))
     return sizes
+
+
+def panel_frames(build, sizes):
+    if "handle_button_event" in sizes:
+        return "physical_task handle_button_event"
+    # GCC may fold both button paths into the task. Absence of the .su entry
+    # alone is never evidence of inlining. Check the linked C3 call sites.
+    description = json.loads((build / "project_description.json").read_text(encoding="utf-8"))
+    compiler = Path(description["c_compiler"])
+    objdump = compiler.with_name("riscv32-esp-elf-objdump" + compiler.suffix)
+    assembly = subprocess.check_output(
+        [str(objdump), "-d", "--disassemble=physical_task", str(build / "SnapHeater_U1.elf")],
+        text=True, encoding="utf-8", errors="replace")
+    calls = set(re.findall(r"\bjal\s+[\da-f]+\s+<(\w+)(?:\.[^>]*)?>", assembly))
+    if "handle_button_event" in calls or not {"stop_all_user_cycles", "start_dry_mode"} <= calls:
+        raise ValueError("unverified panel dispatch in ELF, inspect call paths")
+    if not re.search(rf"\baddi?\s+sp,sp,-{sizes['physical_task']}\s*$", assembly, re.M):
+        raise ValueError("physical_task frame differs from linked ELF")
+    print("ELF verified: physical_task calls STOP and DRY directly")
+    return "physical_task"
 
 
 def check(build):
@@ -50,9 +72,10 @@ def check(build):
                          (ROOT/"main/api_server.c").read_text(encoding="utf-8"))[1])
     if ble < 8192:
         raise ValueError("the BLE service worker requires 8192 bytes")
+    dispatch = panel_frames(build, sizes)
     checks = [
-        ("panel STOP", panel, "physical_task handle_button_event stop_all_user_cycles shu1_panel_notify"),
-        ("panel DRY", panel, "physical_task handle_button_event start_dry_mode shu1_panel_notify"),
+        ("panel STOP", panel, f"{dispatch} stop_all_user_cycles shu1_panel_notify"),
+        ("panel DRY", panel, f"{dispatch} start_dry_mode shu1_panel_notify"),
         ("NimBLE read", host, "gatt_access_cb transfer_write shu1_recorder_page"),
         ("BLE reset", ble, "ble_command_task handle_control_write shu1_settings_store_factory_reset shu1_control_maintenance_begin shu1_control_maintenance_ready maintenance_cold"),
         ("BLE setup", ble, "ble_command_task handle_control_write shu1_control_network_setup_begin"),

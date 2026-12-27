@@ -21,7 +21,7 @@ The baseline contains 126 Python tests, including one test running 97 control sc
 
 - Run the full Python suite, including production-loop simulations, boot selection, OTA integrity, thermal limits, pressure on the event buffer, BLE fragmentation and interruption. Require every subtest to pass.
 - Review Android unit tests, lint and all localization keys. Confirm the tester app's preview flag is false and compare version code, app ID and APK certificate.
-- The stack checker sums selected ESP-IDF compiler `.su` frames and requires 2,048 bytes of remaining budget. A missing frame is a review failure. These lower bounds omit some frames, interrupts and library calls. Measure the actual high-water marks separately.
+- The stack checker sums selected ESP-IDF compiler `.su` frames and requires 2,048 bytes of remaining budget. A missing frame fails the check. For an inlined panel handler the tool accepts direct calls only after confirming both paths and the task frame against the linked ELF. These lower bounds omit some frames, interrupts and library calls. Measure the actual high-water marks separately.
 - Check the ZIP, internal payload checksums, BIN/ELF relationship and commit identity. [Automated checks](../.github/workflows/verify.yml) run without publication or device access.
 
 ## Checks outside CI
